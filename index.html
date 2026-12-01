@@ -61,6 +61,25 @@
   .seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:12px}
   .seg button{flex:1;border:0;background:none;color:var(--muted);padding:10px;border-radius:9px;font-weight:700;font-size:15px}
   .seg button.on{background:var(--accent);color:var(--accent-ink)}
+  .chips{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;gap:6px;overflow-x:auto;padding:8px 0 10px;margin:0 0 6px;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:99px;padding:7px 11px;font-size:13px;font-weight:600;white-space:nowrap}
+  .chip .c{color:var(--muted);font-weight:500;margin-left:4px}
+  .chip.c-done{background:#173a30;border-color:var(--accent);color:var(--accent)}
+  .chip.c-part{border-color:var(--hold)}
+  .chip.c-skip{border-style:dashed;color:var(--muted)}
+  .card.collapsed{cursor:pointer;padding:12px 14px}
+  .card.collapsed .ex-meta b{color:var(--text)}
+  .card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .skipbtn{flex:none;background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:5px 9px;font-size:12px}
+  .state{font-size:12px;font-weight:700}
+  .state.s-done{color:var(--accent)} .state.s-skip{color:var(--hold)}
+  .flash{animation:flash 1s ease}
+  @keyframes flash{0%{box-shadow:0 0 0 2px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
+  .banner.demo{background:#1d1530;border-color:#4b3a7a;color:#d6c8ff}
+  .startrow{display:flex;gap:8px;margin-top:10px}
+  .startrow .big-btn{margin-top:0}
+  .startrow .demo-btn{flex:0 0 92px;font-size:15px}
   details{margin-bottom:12px}
   summary{cursor:pointer;color:var(--muted);font-size:14px;padding:4px 2px}
   ul.plain{margin:8px 0 0;padding-left:18px;font-size:14px}
@@ -195,7 +214,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus("Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.1.0";
 function cacheLocal() {
   try {
     localStorage.setItem("gh_sessions", JSON.stringify(S.sessions));
@@ -285,7 +304,7 @@ function recommend(ex, deload) {
     let msg;
     if (ex.first) msg = ex.first;
     else if (ex.type === "ow") msg = "First time: start at bodyweight (0). On an assisted machine log assistance as negative kg.";
-    else if (ex.type === "bw" || ex.type === "secs") msg = `First time: aim for ${ex.lo}–${ex.hi}${u} with clean form.`;
+    else if (ex.type === "bw" || ex.type === "secs") msg = `First time: aim for ${ex.lo === ex.hi ? ex.hi : ex.lo + "–" + ex.hi}${u} with clean form.`;
     else if (ex.type === "carry") msg = "First time: pick a DB you can carry 30 m per side without leaning.";
     else msg = `First time: choose a weight you could do for about ${ex.hi + 2} reps, then log it.`;
     if (ex.startW) msg = `First time: start with the ${ex.startW} kg ball.`;
@@ -353,12 +372,15 @@ function lastLine(ex) {
 }
 
 /* ---------- Workout lifecycle ---------- */
+// The workout on screen: the real one (S.draft) or a demo that is never saved (S.demo)
+function W() { return S.active === "demo" ? S.demo : S.draft; }
+function isDemo() { return S.active === "demo"; }
 function baseOf(day) { return (PLAN[day] && PLAN[day].base) || day; }
 function nextDay(pair) {
   const last = S.sessions.find(s => pair.includes(baseOf(s.day)));
   return last && baseOf(last.day) === pair[0] ? pair[1] : pair[0];
 }
-function startWorkout(day) {
+function startWorkout(day, demo) {
   const now = new Date().toISOString();
   const deload = !PLAN[day].lower && blockWeek(now) === BLOCK_WEEKS;
   const ex = {};
@@ -366,14 +388,16 @@ function startWorkout(day) {
     const rc = recommend(e, deload);
     ex[e.id] = Array.from({ length: rc.sets }, (_, i) => ({ w: hasWeight(e) ? rc.w : null, r: null, t: rc.targets[i] ?? rc.targets[0], done: false, wt: false }));
   });
-  S.draft = { id: "s_" + Date.now(), day, date: now, deload, ex, recs: {}, updatedAt: now };
+  const w = { id: "s_" + Date.now(), day, date: now, deload, ex, recs: {}, skipped: {}, open: {}, updatedAt: now };
   // freeze recommendations at start so they don't shift mid-session
-  PLAN[day].ex.forEach(e => { S.draft.recs[e.id] = recommend(e, deload); });
-  scheduleDraftSave();
+  PLAN[day].ex.forEach(e => { w.recs[e.id] = recommend(e, deload); });
+  if (demo) { S.demo = w; S.active = "demo"; }
+  else { S.draft = w; S.active = "real"; scheduleDraftSave(); }
   go("workout");
 }
 function finishWorkout() {
-  const d = S.draft;
+  const d = W();
+  if (isDemo()) { finishDemo(); return; }
   const ex = {};
   let count = 0;
   Object.entries(d.ex).forEach(([id, sets]) => {
@@ -391,11 +415,27 @@ function finishWorkout() {
   showSummary(session);
 }
 function discardWorkout() {
+  if (isDemo()) { S.demo = null; S.active = null; go("home"); return; }
   S.draft = null; clearTimeout(draftTimer); store.saveDraft(); go("home");
+}
+function finishDemo() {
+  const d = S.demo, ex = {};
+  Object.entries(d.ex).forEach(([id, sets]) => {
+    const kept = sets.filter(s => s.r > 0).map(s => ({ w: s.w == null || s.w === "" ? null : +s.w, r: +s.r }));
+    if (kept.length) ex[id] = kept;
+  });
+  // Work out next-time suggestions as if this were saved, then throw it away
+  const temp = { id: "demo", day: d.day, date: new Date().toISOString(), deload: !!d.deload, ex };
+  S.sessions.unshift(temp);
+  const rows = PLAN[d.day].ex.filter(e => ex[e.id]).map(e => { const rc = recommend(e, false); return `<div class="sumrow"><span>${esc(e.name)}</span><span class="pill ${rc.kind}">${esc(rc.headline)}</span></div>`; }).join("");
+  S.sessions.shift();
+  S.demo = null; S.active = null;
+  modal(`<h3>Demo finished</h3><p class="muted small">Nothing was saved. If this had been real, next time would look like this:</p>${rows || '<p class="muted small">No sets were logged.</p>'}<button class="big-btn" data-act="closehome">Done</button>`);
 }
 
 /* ---------- Views ---------- */
 function go(view) {
+  if (view !== "workout" && isDemo()) { S.demo = null; S.active = null; } // leaving a demo ends it
   S.view = view;
   document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.nav === (view === "workout" ? "home" : view)));
   render();
@@ -403,7 +443,7 @@ function go(view) {
 }
 function render() {
   const app = $("#app");
-  if (S.view === "workout" && S.draft) app.innerHTML = viewWorkout();
+  if (S.view === "workout" && W()) app.innerHTML = viewWorkout();
   else if (S.view === "progress") app.innerHTML = viewProgress();
   else if (S.view === "history") app.innerHTML = viewHistory();
   else if (S.view === "more") app.innerHTML = viewMore();
@@ -439,36 +479,91 @@ function viewHome() {
       <div class="hist-item"><div><div class="ex-name">${p.name} — ${p.sub}</div>
       <div class="ex-meta">${lastOfDay ? "Last done " + fmtDate(lastOfDay.date) : "Not done yet"}${ups ? ` · <span class="trend-up">${ups} lift${ups > 1 ? "s" : ""} ready to go up</span>` : ""}</div></div>
       ${nd === baseDay ? '<span class="pill up">Next</span>' : ""}</div>
-      <button class="big-btn ${nd === baseDay ? "" : "alt"}" data-act="start" data-day="${day}" ${S.draft ? "disabled style='opacity:.5'" : ""}>Start ${p.name}</button></div>`;
+      <div class="startrow"><button class="big-btn ${nd === baseDay ? "" : "alt"}" data-act="start" data-day="${day}" ${S.draft ? "disabled style='opacity:.5'" : ""}>Start ${p.name}</button>
+      <button class="big-btn alt demo-btn" data-act="demo" data-day="${day}">Demo</button></div></div>`;
   });
   });
-  h += `<p class="muted small">Enter weight and reps for each set and tap ✓. Weights are pre-filled from your last session using double progression: once every set hits the top of the rep range, the next session goes up.</p>`;
+  h += `<p class="muted small">Enter weight and reps for each set and tap ✓. Weights are pre-filled from your last session using double progression: once every set hits the top of the rep range, the next session goes up. Tap <b>Demo</b> to try any session without saving anything.</p>`;
   return h;
 }
 
+function exState(ex) {
+  const w = W(), sets = w.ex[ex.id];
+  const done = sets.filter(x => x.done).length;
+  if (sets.length && done >= sets.length) return { k: "done", done, n: sets.length };
+  if (w.skipped && w.skipped[ex.id]) return { k: "skip", done, n: sets.length };
+  return { k: done ? "part" : "todo", done, n: sets.length };
+}
+function shortName(name) { return name.length > 18 ? name.slice(0, 17).trim() + "…" : name; }
+function chipsHtml() {
+  const p = PLAN[W().day];
+  return p.ex.map((ex, i) => {
+    const st = exState(ex);
+    const c = st.k === "done" ? "✓" : st.k === "skip" ? "later" : `${st.done}/${st.n}`;
+    return `<button class="chip c-${st.k}" data-act="goto" data-ex="${ex.id}">${i + 1}. ${esc(shortName(ex.name))}<span class="c">${c}</span></button>`;
+  }).join("");
+}
+function cardHtml(ex) {
+  const d = W(), st = exState(ex), u = unitOf(ex);
+  const collapsed = (st.k === "done" || st.k === "skip") && !(d.open && d.open[ex.id]);
+  if (collapsed) {
+    const sets = d.ex[ex.id].filter(x => x.r > 0);
+    const summary = st.k === "done"
+      ? sets.map(x => hasWeight(ex) ? `${fmtW(x.w)}×${x.r}${u}` : `${x.r}${u}`).join(" · ")
+      : `${st.done} of ${st.n} sets done · tap to do it now`;
+    return `<div class="card collapsed" data-ex="${ex.id}" data-act="expand">
+      <div class="card-top"><div class="ex-name">${esc(ex.name)}</div><span class="state s-${st.k}">${st.k === "done" ? "✓ Done" : "Skipped for now"}</span></div>
+      <div class="ex-meta">${esc(summary)}</div></div>`;
+  }
+  const rc = (d.recs && d.recs[ex.id]) || recommend(ex, d.deload);
+  const range = ex.lo === ex.hi ? `${ex.hi}${u || ""}` : `${ex.lo}–${ex.hi}${u}`;
+  const ll = lastLine(ex);
+  const side = st.k === "done" ? `<button class="skipbtn" data-act="collapse" data-ex="${ex.id}">Close</button>`
+    : `<button class="skipbtn" data-act="skip" data-ex="${ex.id}">Skip for now</button>`;
+  return `<div class="card" data-ex="${ex.id}">
+    <div class="card-top"><div class="ex-name">${esc(ex.name)}</div>${side}</div>
+    <div class="ex-meta">${ex.sets} × ${range}${ex.rest ? " · rest " + ex.rest : ""}${ex.note ? " · " + esc(ex.note) : ""}</div>
+    ${ll ? `<div class="last">${esc(ll)}</div>` : ""}
+    <div class="rec ${rc.kind}"><b>${esc(rc.headline)}</b><br>${esc(rc.msg)}</div>
+    <div class="sets">${d.ex[ex.id].map((s, i) => setRow(ex, s, i)).join("")}</div>
+    <button class="add-set" data-act="addset" data-ex="${ex.id}">+ Add set</button>
+  </div>`;
+}
 function viewWorkout() {
-  const d = S.draft, p = PLAN[d.day];
-  let h = `<div class="card" style="padding:12px 14px"><div class="ex-name">${p.name} — ${p.sub}</div><div class="ex-meta">${fmtDate(d.date)}</div></div>`;
+  const d = W(), p = PLAN[d.day];
+  let h = `<div class="chips" id="chips">${chipsHtml()}</div>`;
+  h += `<div class="card" style="padding:12px 14px"><div class="ex-name">${p.name} — ${p.sub}</div><div class="ex-meta">${fmtDate(d.date)} · do the exercises in any order: tap one above to jump to it, or Skip for now to come back later</div></div>`;
+  if (isDemo()) h += `<div class="banner demo"><b>Demo mode.</b> Nothing here is saved or counted towards your progress.<button class="big-btn alt" data-act="demofill">Fill the next exercise with sample numbers</button></div>`;
   if (d.deload) h += `<div class="banner">Deload session: fewer sets, same weights, nothing near failure.</div>`;
   if (!p.lower) h += `<details><summary>Warm-up (5 min)</summary><ul class="plain">${(p.warmup || ["Band pull-aparts 2 × 15", "Scap push-ups 1 × 10", "2 lighter ramp-up sets of your first lift"]).map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
   let lastGroup = null;
   p.ex.forEach(ex => {
     if (ex.group !== lastGroup) { if (ex.group) h += `<div class="tag">${esc(ex.group)}</div>`; lastGroup = ex.group; }
-    const rc = (d.recs && d.recs[ex.id]) || recommend(ex, d.deload);
-    const u = unitOf(ex);
-    const range = ex.lo === ex.hi ? `${ex.hi}${u || ""}` : `${ex.lo}–${ex.hi}${u}`;
-    const ll = lastLine(ex);
-    h += `<div class="card" data-ex="${ex.id}">
-      <div class="ex-name">${esc(ex.name)}</div>
-      <div class="ex-meta">${ex.sets} × ${range}${ex.rest ? " · rest " + ex.rest : ""}${ex.note ? " · " + esc(ex.note) : ""}</div>
-      ${ll ? `<div class="last">${esc(ll)}</div>` : ""}
-      <div class="rec ${rc.kind}"><b>${esc(rc.headline)}</b><br>${esc(rc.msg)}</div>
-      <div class="sets">${d.ex[ex.id].map((s, i) => setRow(ex, s, i)).join("")}</div>
-      <button class="add-set" data-act="addset" data-ex="${ex.id}">+ Add set</button>
-    </div>`;
+    h += cardHtml(ex);
   });
-  h += `<div class="row2"><button class="big-btn alt" data-act="askdiscard">Discard</button><button class="big-btn" data-act="askfinish">Finish & save</button></div>`;
+  h += isDemo()
+    ? `<div class="row2"><button class="big-btn alt" data-act="discard">Exit demo</button><button class="big-btn" data-act="askfinish">Finish demo</button></div>`
+    : `<div class="row2"><button class="big-btn alt" data-act="askdiscard">Discard</button><button class="big-btn" data-act="askfinish">Finish & save</button></div>`;
   return h;
+}
+function refreshCard(id) {
+  const el = document.querySelector(`.card[data-ex="${id}"]`);
+  if (el) el.outerHTML = cardHtml(EX_BY_ID[id]);
+  const ch = $("#chips"); if (ch) ch.innerHTML = chipsHtml();
+}
+function jumpTo(id) {
+  const el = document.querySelector(`.card[data-ex="${id}"]`);
+  if (!el) return;
+  const y = el.getBoundingClientRect().top + window.scrollY - 64;
+  window.scrollTo({ top: y, behavior: "smooth" });
+  el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1000);
+  const chip = document.querySelector(`.chip[data-ex="${id}"]`); if (chip) chip.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+}
+// Next exercise still to do: first not-done, not-skipped after this one, then wrap around, then skipped ones
+function nextPending(fromId) {
+  const list = PLAN[W().day].ex, i = list.findIndex(e => e.id === fromId);
+  const order = [...list.slice(i + 1), ...list.slice(0, i + 1)];
+  return order.find(e => exState(e).k === "todo" || exState(e).k === "part") || order.find(e => exState(e).k === "skip");
 }
 
 function setRow(ex, s, i) {
@@ -564,10 +659,32 @@ document.addEventListener("click", e => {
   if (!el) return;
   const act = el.dataset.act;
   if (act === "closemodal" && e.target !== el) return; // clicks inside modal
-  const d = S.draft;
+  const d = W();
   switch (act) {
     case "start": if (!S.draft) startWorkout(el.dataset.day); break;
-    case "resume": go("workout"); break;
+    case "demo": startWorkout(el.dataset.day, true); break;
+    case "resume": S.active = "real"; go("workout"); break;
+    case "goto": {
+      const id = el.dataset.ex;
+      if (["done", "skip"].includes(exState(EX_BY_ID[id]).k) && !W().open[id]) { W().open[id] = true; refreshCard(id); }
+      jumpTo(id); break;
+    }
+    case "expand": W().open[el.dataset.ex] = true; refreshCard(el.dataset.ex); jumpTo(el.dataset.ex); touch(); break;
+    case "collapse": delete W().open[el.dataset.ex]; refreshCard(el.dataset.ex); touch(); break;
+    case "skip": {
+      const id = el.dataset.ex;
+      W().skipped[id] = true; delete W().open[id];
+      refreshCard(id); touch();
+      const nx = nextPending(id); if (nx && nx.id !== id) { W().open[nx.id] = true; refreshCard(nx.id); jumpTo(nx.id); }
+      break;
+    }
+    case "demofill": {
+      const nx = PLAN[W().day].ex.find(e => ["todo", "part"].includes(exState(e).k)) || PLAN[W().day].ex.find(e => exState(e).k === "skip");
+      if (!nx) break;
+      W().ex[nx.id].forEach(x => { if (hasWeight(nx) && (x.w == null || x.w === "")) x.w = nx.startW || (nx.type === "ow" ? 0 : 20); x.r = x.t; x.done = true; });
+      delete W().skipped[nx.id]; delete W().open[nx.id];
+      refreshCard(nx.id); jumpTo(nx.id); break;
+    }
     case "backup": backUp(); break;
     case "loc": S.settings.loc = el.dataset.loc; store.saveSettings(); render(); break;
     case "newblock": S.settings.blockStart = new Date().toISOString(); store.saveSettings(); render(); break;
@@ -583,10 +700,21 @@ document.addEventListener("click", e => {
       if (!s.done && !(s.r > 0)) { s.r = s.t; const inp = document.querySelector(`input[data-f="r"][data-ex="${ex.id}"][data-i="${i}"]`); if (inp) inp.value = s.r ?? ""; }
       s.done = !s.done;
       document.querySelector(`[data-row="${ex.id}-${i}"]`).classList.toggle("is-done", s.done);
+      if (s.done) delete d.skipped[ex.id];
       touch();
+      if (exState(ex).k === "done") {
+        // exercise finished: fold it away and move to the next one still to do
+        delete d.open[ex.id];
+        setTimeout(() => {
+          refreshCard(ex.id);
+          const nx = nextPending(ex.id);
+          if (nx) { d.open[nx.id] = true; refreshCard(nx.id); jumpTo(nx.id); }
+        }, 350);
+      } else { const ch = $("#chips"); if (ch) ch.innerHTML = chipsHtml(); }
       break;
     }
     case "addset": {
+      if (exState(EX_BY_ID[el.dataset.ex]).k === "done") d.open[el.dataset.ex] = true;
       const ex = EX_BY_ID[el.dataset.ex], sets = d.ex[ex.id], prev = sets[sets.length - 1];
       sets.push({ w: prev ? prev.w : null, r: null, t: prev ? prev.t : ex.lo, done: false, wt: false });
       el.previousElementSibling.insertAdjacentHTML("beforeend", setRow(ex, sets[sets.length - 1], sets.length - 1));
@@ -595,10 +723,13 @@ document.addEventListener("click", e => {
     }
     case "askfinish": {
       const n = Object.values(d.ex).reduce((a, sets) => a + sets.filter(s => s.r > 0).length, 0);
-      modal(`<h3>Finish workout?</h3><p class="muted">${n} set${n === 1 ? "" : "s"} with reps logged will be saved. Sets without reps are skipped.</p>
-        <div class="row2"><button class="big-btn alt" data-act="closemodal2">Keep going</button><button class="big-btn" data-act="finish">Save</button></div>`);
+      const left = PLAN[d.day].ex.filter(e => exState(e).k !== "done");
+      const leftHtml = left.length ? `<p class="small" style="margin:10px 0 4px"><b>Not finished yet:</b></p>` + left.map(e => { const st = exState(e); return `<div class="sumrow"><span>${esc(e.name)} <span class="muted">${st.k === "skip" ? "skipped" : st.done + "/" + st.n}</span></span><button class="linkbtn" data-act="gotoclose" data-ex="${e.id}">Go to</button></div>`; }).join("") : "";
+      modal(`<h3>${isDemo() ? "Finish demo?" : "Finish workout?"}</h3><p class="muted">${n} set${n === 1 ? "" : "s"} with reps logged${isDemo() ? "" : " will be saved"}. Sets without reps are left out.</p>${leftHtml}
+        <div class="row2"><button class="big-btn alt" data-act="closemodal2">Keep going</button><button class="big-btn" data-act="finish">${isDemo() ? "Finish" : "Save"}</button></div>`);
       break;
     }
+    case "gotoclose": closeModal(); W().open[el.dataset.ex] = true; delete W().skipped[el.dataset.ex]; refreshCard(el.dataset.ex); jumpTo(el.dataset.ex); break;
     case "askdiscard":
       modal(`<h3>Discard workout?</h3><p class="muted">Nothing from this session will be saved.</p>
         <div class="row2"><button class="big-btn alt" data-act="closemodal2">Cancel</button><button class="big-btn" style="background:var(--down);color:#2a0a06" data-act="discard">Discard</button></div>`);
@@ -620,7 +751,7 @@ document.addEventListener("click", e => {
 });
 
 function setWeight(ex, i, val) {
-  const sets = S.draft.ex[ex.id];
+  const sets = W().ex[ex.id];
   sets[i].w = val; sets[i].wt = true;
   const inp = document.querySelector(`input[data-f="w"][data-ex="${ex.id}"][data-i="${i}"]`);
   if (inp && document.activeElement !== inp) inp.value = fmtW(val);
@@ -636,7 +767,7 @@ function setWeight(ex, i, val) {
 
 document.addEventListener("input", e => {
   const el = e.target;
-  if (!el.dataset || !el.dataset.f || !S.draft) return;
+  if (!el.dataset || !el.dataset.f || !W()) return;
   const ex = EX_BY_ID[el.dataset.ex], i = +el.dataset.i;
   const raw = el.value.replace(",", ".").trim();
   if (el.dataset.f === "w") {
@@ -644,7 +775,7 @@ document.addEventListener("input", e => {
     if (raw === "" || !isNaN(v)) setWeight(ex, i, v);
   } else {
     const v = parseInt(raw, 10);
-    S.draft.ex[ex.id][i].r = isNaN(v) ? null : v;
+    W().ex[ex.id][i].r = isNaN(v) ? null : v;
     touch();
   }
 });
@@ -658,13 +789,14 @@ document.addEventListener("focusin", e => { if (e.target.matches && e.target.mat
 document.addEventListener("pointerup", e => { if (justFocused && e.target === justFocused) { e.preventDefault(); justFocused.select(); } justFocused = null; });
 document.addEventListener("touchend", e => { if (justFocused && e.target === justFocused) { e.preventDefault(); justFocused.focus(); justFocused.select(); } justFocused = null; }, { passive: false });
 
-function touch() { S.draft.updatedAt = new Date().toISOString(); scheduleDraftSave(); }
+function touch() { if (isDemo()) return; S.draft.updatedAt = new Date().toISOString(); scheduleDraftSave(); }
 
 /* ---------- Boot ---------- */
 (function boot() {
   const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   S.sessions = (get("gh_sessions") || []).sort((a, b) => b.date.localeCompare(a.date));
   S.draft = get("gh_draft");
+  if (S.draft) { S.draft.skipped = S.draft.skipped || {}; S.draft.open = S.draft.open || {}; }
   S.settings = get("gh_settings") || {};
   render();
   idleStatus();
