@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gym Hunter</title>
+<meta name="theme-color" content="#0f1115">
+<meta name="description" content="Track gym sessions and get the next weight to lift.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+  :root{
+    --bg:#0f1115; --card:#181b22; --card2:#1f232c; --line:#2a2f3a; --text:#eef0f4; --muted:#9aa1ae;
+    --accent:#4fd1a5; --accent-ink:#06261b; --up:#4fd1a5; --hold:#f2c14e; --down:#ff7a6b; --new:#7aa7ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 24px) env(safe-area-inset-left)}
+  .wrap{max-width:560px;margin:0 auto;padding:12px 14px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0 10px}
+  header h1{font-size:18px;margin:0;letter-spacing:.2px}
+  .status{font-size:12px;color:var(--muted);white-space:nowrap}
+  .status.err{color:var(--down)}
+  nav{display:flex;gap:6px;margin-bottom:14px}
+  nav button{flex:1;background:var(--card);color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:9px 6px;font-size:14px;font-weight:600}
+  nav button.on{color:var(--text);border-color:var(--accent)}
+  button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  .muted{color:var(--muted)}
+  .small{font-size:13px}
+  .big-btn{display:block;width:100%;border:0;border-radius:12px;padding:16px;font-size:17px;font-weight:700;background:var(--accent);color:var(--accent-ink);margin-top:10px}
+  .big-btn.alt{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+  .row2{display:flex;gap:10px}
+  .row2 .big-btn{flex:1}
+  .banner{border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:14px;background:#2a2412;border:1px solid #5c4b14;color:#f6dc8f}
+  .banner.info{background:#13202c;border-color:#24435f;color:#b9d6f2}
+  .tag{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:16px 2px 6px}
+  .ex-name{font-weight:700;font-size:16px}
+  .ex-meta{font-size:13px;color:var(--muted);margin-top:2px}
+  .last{font-size:13px;color:var(--muted);margin-top:8px}
+  .rec{margin-top:8px;padding:8px 10px;border-radius:10px;font-size:13px;background:var(--card2);border-left:3px solid var(--new)}
+  .rec.up{border-color:var(--up)} .rec.hold{border-color:var(--hold)} .rec.down{border-color:var(--down)}
+  .rec b{font-size:14px}
+  .sets{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+  .set{display:flex;align-items:center;gap:6px}
+  .set .n{width:22px;text-align:center;color:var(--muted);font-size:13px;font-weight:700}
+  .step{width:38px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:20px;line-height:1;padding:0}
+  .set input{height:44px;border-radius:10px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:17px;text-align:center;padding:0 4px;min-width:0}
+  .set input.w{width:72px}
+  .set input.r{width:60px}
+  .set input:focus{outline:none;border-color:var(--accent)}
+  .unit{font-size:12px;color:var(--muted);width:20px}
+  .bw{width:126px;text-align:center;color:var(--muted);font-size:13px}
+  .done{margin-left:auto;width:48px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--muted);font-size:20px}
+  .set.is-done .done{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .set.is-done input{border-color:#2c5f4f}
+  .add-set{margin-top:8px;background:none;border:1px dashed var(--line);color:var(--muted);border-radius:10px;padding:8px;width:100%;font-size:13px}
+  .seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:12px}
+  .seg button{flex:1;border:0;background:none;color:var(--muted);padding:10px;border-radius:9px;font-weight:700;font-size:15px}
+  .seg button.on{background:var(--accent);color:var(--accent-ink)}
+  details{margin-bottom:12px}
+  summary{cursor:pointer;color:var(--muted);font-size:14px;padding:4px 2px}
+  ul.plain{margin:8px 0 0;padding-left:18px;font-size:14px}
+  .hist-item{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .hist-item .t{font-weight:700}
+  .linkbtn{background:none;border:0;color:var(--accent);font-size:14px;padding:6px 0}
+  .del{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:6px 10px;font-size:13px}
+  .del.arm{border-color:var(--down);color:var(--down)}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+  td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{color:var(--muted);font-weight:600}
+  .trend-up{color:var(--up)} .trend-down{color:var(--down)}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:10}
+  .modal{background:var(--card);border:1px solid var(--line);border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:560px}
+  .modal h3{margin:0 0 6px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700;background:var(--card2);border:1px solid var(--line)}
+  .pill.up{color:var(--up)} .pill.hold{color:var(--hold)} .pill.down{color:var(--down)} .pill.new{color:var(--new)}
+  .sumrow{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .sumrow:last-child{border-bottom:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Gym Hunter</h1>
+    <span class="status" id="status">Loading…</span>
+  </header>
+  <nav id="nav">
+    <button data-nav="home" class="on">Train</button>
+    <button data-nav="progress">Progress</button>
+    <button data-nav="history">History</button>
+    <button data-nav="more">More</button>
+  </nav>
+  <main id="app"></main>
+</div>
+<div id="modal-root"></div>
+
+<script>
+/* ---------- Plan ---------- */
+// type: w = weighted, ow = optional weight (added kg, negative = assistance), bw = reps only, secs = hold time, carry = weight + metres
+const PLAN = {
+  A: { name: "Session A", sub: "Push emphasis", ex: [
+    { id:"bench",     name:"Barbell bench press",      sets:4, lo:5,  hi:7,  inc:2.5, type:"w",  rest:"2–3 min" },
+    { id:"db_row",    name:"1-arm DB row",             sets:4, lo:8,  hi:10, inc:2,   type:"w",  rest:"90 s", note:"reps per side · weight = one DB" },
+    { id:"db_ohp",    name:"Seated DB overhead press", sets:3, lo:8,  hi:10, inc:2,   type:"w",  rest:"90 s", note:"weight = one DB" },
+    { id:"pulldown",  name:"Lat pulldown",             sets:3, lo:10, hi:12, inc:2.5, type:"w",  rest:"75 s" },
+    { id:"lat_raise", name:"Lateral raise",            sets:3, lo:12, hi:15, inc:1,   type:"w",  group:"Superset · 60 s rest after each round", note:"cable or DB" },
+    { id:"pushdown",  name:"Rope triceps pushdown",    sets:3, lo:10, hi:12, inc:2.5, type:"w",  group:"Superset · 60 s rest after each round" },
+    { id:"rollout",   name:"Ab wheel / ball rollout",  sets:3, lo:8,  hi:10,          type:"bw", group:"Abs circuit", harder:"roll further out or use a longer lever" },
+    { id:"pallof",    name:"Pallof press",             sets:3, lo:10, hi:12, inc:2.5, type:"w",  group:"Abs circuit", note:"reps per side · 3 s hold" },
+    { id:"dead_bug",  name:"Dead bug",                 sets:3, lo:8,  hi:12,          type:"bw", group:"Abs circuit", note:"reps per side · slow", harder:"hold a light plate overhead" }
+  ]},
+  B: { name: "Session B", sub: "Pull emphasis", ex: [
+    { id:"pullup",     name:"Pull-up",                  sets:4, lo:5,  hi:8,  inc:2.5, type:"ow", rest:"2–3 min", note:"weight = added kg · use − for machine assistance (e.g. −20)" },
+    { id:"incline_db", name:"Incline DB press (30°)",   sets:4, lo:8,  hi:10, inc:2,   type:"w",  rest:"90 s", note:"weight = one DB" },
+    { id:"cable_row",  name:"Seated cable row",         sets:3, lo:10, hi:12, inc:2.5, type:"w",  rest:"75 s" },
+    { id:"dips",       name:"Dips / close-grip push-up",sets:3, lo:8,  hi:12, inc:2.5, type:"ow", rest:"75 s", note:"weight = added kg (0 = bodyweight)" },
+    { id:"face_pull",  name:"Face pull",                sets:3, lo:12, hi:15, inc:2.5, type:"w",  group:"Superset · 60 s rest after each round" },
+    { id:"hammer",     name:"DB hammer curl",           sets:3, lo:10, hi:12, inc:2,   type:"w",  group:"Superset · 60 s rest after each round", note:"weight = one DB" },
+    { id:"hang_raise", name:"Hanging knee / leg raise", sets:3, lo:10, hi:12,          type:"bw", group:"Abs circuit", harder:"straighten the legs (leg raise)" },
+    { id:"suitcase",   name:"Suitcase carry",           sets:3, lo:30, hi:30, inc:2,   type:"carry", group:"Abs circuit", note:"metres per side · one heavy DB" },
+    { id:"side_plank", name:"Side plank",               sets:3, lo:30, hi:45,          type:"secs", group:"Abs circuit", note:"seconds per side", harder:"add a plate on the hip or extend to 60 s" }
+  ]},
+  AH: { name: "Session A (home)", sub: "Push emphasis", base: "A", home: true,
+    warmup: ["Skipping rope 2 min", "Scap push-ups 1 × 10", "Empty-bar rows and presses 1 × 10 each"], ex: [
+    { id:"h_pushup",    name:"Push-up board push-up",     sets:4, lo:8,  hi:15,          type:"bw", rest:"90 s", harder:"elevate your feet or use a 3 s lowering" },
+    { id:"h_bb_row",    name:"Barbell bent-over row",     sets:4, lo:10, hi:15, inc:2.5, type:"w",  maxW:20, rest:"90 s", harder:"3 s lowering + 1 s squeeze at the top" },
+    { id:"h_bb_ohp",    name:"Barbell overhead press",    sets:3, lo:8,  hi:12, inc:2.5, type:"w",  maxW:20, rest:"90 s", harder:"3 s lowering + 1 s pause at the bottom" },
+    { id:"h_db_row",    name:"1-arm DB row",              sets:3, lo:12, hi:20,          type:"bw", fixed:"8 kg DB", rest:"60 s", note:"reps per side", harder:"3 s lowering + 2 s hold at the top" },
+    { id:"h_lat_raise", name:"DB lateral raise",          sets:3, lo:10, hi:15,          type:"bw", fixed:"8 kg DBs", group:"Superset · 60 s rest after each round", harder:"3 s lowering, no swing" },
+    { id:"h_diamond",   name:"Close-grip push-up",        sets:3, lo:8,  hi:15,          type:"bw", group:"Superset · 60 s rest after each round", note:"on the push-up board, narrow handles", harder:"feet elevated or 3 s lowering" },
+    { id:"h_slam",      name:"Slam ball slam",            sets:3, lo:10, hi:12, inc:5,   type:"w",  maxW:10, startW:5, group:"Abs circuit", harder:"a faster, harder slam — full extension each rep" },
+    { id:"dead_bug",    name:"Dead bug",                  sets:3, lo:8,  hi:12,          type:"bw", group:"Abs circuit", note:"reps per side · slow", harder:"hold the 5 kg med ball overhead" },
+    { id:"h_shoulder_tap", name:"Plank shoulder taps",    sets:3, lo:10, hi:20,          type:"bw", group:"Abs circuit", note:"reps per side · hips still", harder:"feet closer together" },
+    { id:"h_rope_waves", name:"Battle rope alternating waves", sets:6, lo:20, hi:30, type:"secs", group:"Finisher · rest 40 s between rounds", note:"seconds of work · stay in a half squat, big fast waves", harder:"cut rest to 30 s, or switch to in-and-out waves" }
+  ]},
+  BH: { name: "Session B (home)", sub: "Pull emphasis", base: "B", home: true,
+    warmup: ["Skipping rope 2 min", "Scap push-ups 1 × 10", "Empty-bar rows 1 × 10"], ex: [
+    { id:"h_uh_row",    name:"Underhand barbell row",     sets:4, lo:10, hi:15, inc:2.5, type:"w",  maxW:20, rest:"90 s", harder:"3 s lowering + 1 s squeeze at the top" },
+    { id:"h_deficit_pu",name:"Deficit push-up (board)",   sets:4, lo:8,  hi:15,          type:"bw", rest:"90 s", harder:"feet elevated or 3 s lowering" },
+    { id:"h_pullover",  name:"DB pullover",               sets:3, lo:12, hi:20,          type:"bw", fixed:"one 8 kg DB", rest:"60 s", harder:"3 s lowering with a 1 s stretch" },
+    { id:"h_pike",      name:"Pike push-up",              sets:3, lo:6,  hi:12,          type:"bw", rest:"75 s", harder:"feet elevated on a step" },
+    { id:"h_rear_fly",  name:"DB rear-delt fly",          sets:3, lo:12, hi:20,          type:"bw", fixed:"8 kg DBs", group:"Superset · 60 s rest after each round", harder:"2 s hold at the top" },
+    { id:"h_bb_curl",   name:"Barbell curl",              sets:3, lo:10, hi:15, inc:2.5, type:"w",  maxW:20, group:"Superset · 60 s rest after each round", harder:"3 s lowering" },
+    { id:"h_side_slam", name:"Rotational slam ball slam", sets:3, lo:8,  hi:10, inc:5,   type:"w",  maxW:10, startW:5, group:"Abs circuit", note:"reps per side", harder:"more speed and rotation" },
+    { id:"h_rev_crunch",name:"Reverse crunch",            sets:3, lo:10, hi:15,          type:"bw", group:"Abs circuit", harder:"hold the 5 kg med ball between your knees" },
+    { id:"side_plank",  name:"Side plank",                sets:3, lo:30, hi:45,          type:"secs", group:"Abs circuit", note:"seconds per side", harder:"add a plate on the hip or extend to 60 s" },
+    { id:"h_rope_slams", name:"Battle rope double-arm slams", sets:6, lo:20, hi:30, type:"secs", group:"Finisher · rest 40 s between rounds", note:"seconds of work · drive from the hips, rope hits hard", harder:"cut rest to 30 s, or add a squat jump every 5 slams" }
+  ]},
+  L1: { name: "Leg Day 1", sub: "Physio program", lower: true, ex: [
+    { id:"tbdl",        name:"Trap bar deadlift",           sets:4, lo:6,  hi:6,  inc:5,   type:"w",  group:"A · superset" },
+    { id:"sl_soleus",   name:"Single-leg soleus raise",     sets:4, lo:15, hi:15, inc:2,   type:"ow", group:"A · superset", note:"reps per side · weight = DB held (0 = bodyweight)", first:"First time: start at bodyweight (0) and add a DB once all 15s feel easy." },
+    { id:"kb_stepup",   name:"KB front-racked step-up",     sets:3, lo:10, hi:10, inc:4,   type:"w",  group:"B · circuit", note:"reps per side · small step, power + trunk/back control" },
+    { id:"sl_hip_thrust",name:"Single-leg hip thrust",      sets:3, lo:10, hi:10, inc:2.5, type:"ow", group:"B · circuit", note:"reps per side · keep pelvis tucked · weight = added kg", first:"First time: start at bodyweight (0)." },
+    { id:"hip_airplane",name:"Hip airplanes",               sets:3, lo:10, hi:10,          type:"bw", group:"B · circuit", note:"reps per side", harder:"slow the tempo or hold a light KB — check with your physio" },
+    { id:"sl_rdl",      name:"Single-leg RDL (KB)",         sets:3, lo:10, hi:10, inc:4,   type:"w",  group:"C · circuit", note:"reps per side" },
+    { id:"band_dead_bug",name:"Banded dead bug",            sets:3, lo:20, hi:20,          type:"bw", group:"C · circuit", harder:"use a heavier band" },
+    { id:"crab_walk",   name:"Banded lateral crab walk",    sets:3, lo:20, hi:20,          type:"bw", group:"C · circuit", harder:"use a heavier band or move it down to the feet" }
+  ]},
+  L2: { name: "Leg Day 2", sub: "Physio program", lower: true, ex: [
+    { id:"box_squat",   name:"Barbell box squat",           sets:4, lo:5,  hi:5,  inc:2.5, type:"w",  group:"A · superset" },
+    { id:"pogos",       name:"Double-leg pogos",            sets:4, lo:15, hi:15,          type:"bw", group:"A · superset", harder:"ask your physio before progressing (e.g. single-leg pogos)" },
+    { id:"bss",         name:"Bulgarian split squat",       sets:3, lo:10, hi:10, inc:2,   type:"ow", group:"B · circuit", note:"reps per side · prescribed bodyweight · weight = DB each hand", first:"Prescribed at bodyweight — log 0." },
+    { id:"copenhagen",  name:"Copenhagen adductor pulses",  sets:3, lo:10, hi:10,          type:"bw", group:"B · circuit", note:"reps per side", harder:"lengthen the lever (support at the ankle) — check with your physio" },
+    { id:"sp_dips",     name:"Side plank dips",             sets:3, lo:10, hi:10,          type:"bw", group:"B · circuit", note:"reps per side", harder:"hold a plate on the hip" },
+    { id:"sl_calf",     name:"KB single-leg calf raise (step)", sets:3, lo:12, hi:12, inc:4, type:"w", group:"C · circuit", note:"reps per side" },
+    { id:"lat_stepdown",name:"Lateral step-down (low box)", sets:3, lo:10, hi:10,          type:"bw", group:"C · circuit", note:"reps per side", harder:"a slightly higher box — check with your physio" },
+    { id:"pallof_l",    name:"Pallof press",                sets:3, lo:10, hi:10, inc:2.5, type:"w",  group:"C · circuit", note:"reps per side" }
+  ]}
+};
+Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (p.lower) e.physio = true; }));
+const ALL_EX = Object.values(PLAN).flatMap(p => p.ex);
+const EX_BY_ID = Object.fromEntries([...ALL_EX].reverse().map(e => [e.id, e]));
+const BLOCK_WEEKS = 8;
+
+/* ---------- State ---------- */
+const S = { sessions: [], draft: null, settings: {}, view: "home", mode: "local", openHist: null };
+
+/* ---------- Helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const r05 = x => Math.round(x * 2) / 2;
+const fmtW = w => (w == null || w === "") ? "" : (Number.isInteger(+w) ? String(+w) : (+w).toFixed(1).replace(/\.0$/, ""));
+const fmtDate = iso => new Date(iso).toLocaleDateString("en-AU", { weekday:"short", day:"numeric", month:"short" });
+const unitOf = ex => ex.type === "secs" ? "s" : ex.type === "carry" ? "m" : "";
+const hasWeight = ex => ex.type === "w" || ex.type === "ow" || ex.type === "carry";
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const clone = o => JSON.parse(JSON.stringify(o));
+
+function setStatus(text, err) { const el = $("#status"); el.textContent = text; el.classList.toggle("err", !!err); }
+function idleStatus() { setStatus("Saved on this phone"); }
+
+/* ---------- Storage (claude db with localStorage fallback) ---------- */
+const APP_VERSION = "1.0.0";
+function cacheLocal() {
+  try {
+    localStorage.setItem("gh_sessions", JSON.stringify(S.sessions));
+    S.draft ? localStorage.setItem("gh_draft", JSON.stringify(S.draft)) : localStorage.removeItem("gh_draft");
+    localStorage.setItem("gh_settings", JSON.stringify(S.settings));
+    idleStatus();
+  } catch (e) { console.error(e); setStatus("Couldn't save — phone storage full?", true); }
+}
+const store = {
+  saveSession() { cacheLocal(); },
+  deleteSession() { cacheLocal(); },
+  saveDraft() { cacheLocal(); },
+  saveSettings() { cacheLocal(); }
+};
+let draftTimer = null;
+function scheduleDraftSave() { clearTimeout(draftTimer); draftTimer = setTimeout(cacheLocal, 400); }
+window.addEventListener("pagehide", () => { if (S.draft) cacheLocal(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && S.draft) cacheLocal(); });
+
+/* ---------- Backup & restore ---------- */
+function backupData() {
+  return { app: "gym-hunter", version: APP_VERSION, exported: new Date().toISOString(), sessions: S.sessions, settings: S.settings, draft: S.draft };
+}
+async function backUp() {
+  const name = `gym-hunter-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const json = JSON.stringify(backupData(), null, 1);
+  const file = new File([json], name, { type: "application/json" });
+  let done = false;
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: "Gym Hunter backup" }); done = true; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  if (!done) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  S.settings.lastBackup = new Date().toISOString();
+  cacheLocal(); render();
+}
+function restoreFrom(text) {
+  let d;
+  try { d = JSON.parse(text); } catch { return "That file isn't a Gym Hunter backup."; }
+  if (!d || !Array.isArray(d.sessions)) return "That file isn't a Gym Hunter backup.";
+  const have = new Set(S.sessions.map(s => s.id));
+  const added = d.sessions.filter(s => s && s.id && s.date && s.ex && !have.has(s.id));
+  S.sessions = [...S.sessions, ...added].sort((a, b) => b.date.localeCompare(a.date));
+  if (d.settings && !S.settings.blockStart && d.settings.blockStart) S.settings.blockStart = d.settings.blockStart;
+  cacheLocal();
+  return `Restored ${added.length} workout${added.length === 1 ? "" : "s"}.`;
+}
+function backupDue() {
+  if (!S.sessions.length) return false;
+  const since = S.settings.lastBackup || S.sessions[S.sessions.length - 1].date;
+  return (Date.now() - new Date(since)) / 86400000 >= 14;
+}
+
+/* ---------- Block / deload ---------- */
+function blockStart() {
+  if (S.settings.blockStart) return S.settings.blockStart;
+  const oldest = S.sessions.length ? S.sessions[S.sessions.length - 1].date : null;
+  return oldest;
+}
+function blockWeek(dateIso) {
+  const start = blockStart();
+  if (!start) return 1;
+  const days = Math.floor((new Date(dateIso || Date.now()) - new Date(start)) / 86400000);
+  return Math.max(1, Math.floor(days / 7) + 1);
+}
+
+/* ---------- Progression engine ---------- */
+function historyFor(exId) {
+  return S.sessions
+    .filter(s => !s.deload && s.ex && s.ex[exId] && s.ex[exId].some(x => x.r > 0))
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+function workSets(session, exId) { return (session.ex[exId] || []).filter(x => x.r > 0); }
+
+function recommend(ex, deload) {
+  const hist = historyFor(ex.id);
+  const u = unitOf(ex);
+  const n = deload ? Math.ceil(ex.sets * 0.6) : ex.sets;
+  const fill = v => Array(n).fill(v);
+
+  if (!hist.length) {
+    let msg;
+    if (ex.first) msg = ex.first;
+    else if (ex.type === "ow") msg = "First time: start at bodyweight (0). On an assisted machine log assistance as negative kg.";
+    else if (ex.type === "bw" || ex.type === "secs") msg = `First time: aim for ${ex.lo}–${ex.hi}${u} with clean form.`;
+    else if (ex.type === "carry") msg = "First time: pick a DB you can carry 30 m per side without leaning.";
+    else msg = `First time: choose a weight you could do for about ${ex.hi + 2} reps, then log it.`;
+    if (ex.startW) msg = `First time: start with the ${ex.startW} kg ball.`;
+    return { kind: "new", w: ex.type === "ow" ? 0 : (ex.startW ?? null), targets: fill(ex.type === "carry" ? 30 : ex.lo), msg, headline: "Find your starting point", sets: n };
+  }
+
+  const last = workSets(hist[0], ex.id);
+
+  if (ex.type === "bw" || ex.type === "secs") {
+    const step = ex.type === "secs" ? 5 : 1;
+    const vals = last.map(s => s.r);
+    if (deload) return { kind: "hold", w: null, targets: fill(ex.lo), msg: "Deload week: easy sets, leave plenty in the tank.", headline: `${n} easy sets`, sets: n };
+    if (vals.length >= ex.sets && vals.slice(0, ex.sets).every(v => v >= ex.hi)) {
+      if (ex.physio) return { kind: "hold", w: null, targets: fill(ex.hi), msg: `All ${ex.sets} × ${ex.hi}${u} done. Keep going as prescribed; when it feels easy, next step: ${ex.harder}.`, headline: `${ex.sets} × ${ex.hi}${u} as prescribed`, sets: n };
+      return { kind: "up", w: null, targets: fill(ex.lo), msg: `Hit ${ex.hi}${u} on every set — make it harder: ${ex.harder}, and rebuild from ${ex.lo}${u}.`, headline: "Progress the exercise", sets: n };
+    }
+    const targets = Array.from({ length: n }, (_, i) => Math.min(ex.hi, Math.max(ex.lo, (vals[i] ?? ex.lo) + step)));
+    return { kind: "hold", w: null, targets, msg: `Beat last time by ${step}${u || " rep"} per set.`, headline: `Aim ${targets.join(" · ")}${u}`, sets: n };
+  }
+
+  // Weighted
+  const W = Math.max(...last.map(s => +s.w || 0));
+  const atW = last.filter(s => (+s.w || 0) === W);
+
+  if (deload) {
+    return { kind: "hold", w: W, targets: fill(ex.lo), msg: "Deload week: same weight, fewer sets, stop 3+ reps short of failure.", headline: `${fmtW(W)} kg × ${n} sets`, sets: n };
+  }
+
+  const hitTop = atW.length >= ex.sets && atW.every(s => s.r >= ex.hi);
+  if (hitTop && ex.maxW && W + ex.inc > ex.maxW) {
+    return { kind: "up", w: W, targets: fill(ex.lo), msg: `${fmtW(W)} kg is the heaviest you have at home, and you've hit the top of the range. Make it harder: ${ex.harder}. Rebuild from ${ex.lo} reps.`, headline: `${fmtW(W)} kg · slow it down`, sets: n };
+  }
+  if (hitTop) {
+    const nw = r05(W + ex.inc);
+    const what = ex.type === "carry" ? `${ex.hi} m` : `${ex.hi} reps`;
+    if (ex.physio) return { kind: "up", w: nw, targets: fill(ex.lo), msg: `All ${ex.sets} × ${ex.hi} done at ${fmtW(W)} kg. If every rep felt controlled, try ${fmtW(nw)} kg; if not, stay at ${fmtW(W)} kg.`, headline: `↑ ${fmtW(nw)} kg if it felt solid`, sets: n };
+    return { kind: "up", w: nw, targets: fill(ex.type === "carry" ? 30 : ex.lo), msg: `You hit ${what} on all ${ex.sets} sets at ${fmtW(W)} kg. Go up ${fmtW(ex.inc)} kg and rebuild reps from ${ex.lo}.`, headline: `↑ ${fmtW(nw)} kg`, sets: n };
+  }
+
+  const missed = atW.some(s => s.r < ex.lo);
+  if (missed) {
+    const prev = hist[1] ? workSets(hist[1], ex.id) : [];
+    const prevAtW = prev.filter(s => (+s.w || 0) === W);
+    if (prevAtW.length && prevAtW.some(s => s.r < ex.lo)) {
+      const nw = r05(Math.min(W - ex.inc, W * 0.92 - ((W * 0.92) % ex.inc)));
+      return { kind: "down", w: nw, targets: fill(ex.lo), msg: `Below ${ex.lo} reps at ${fmtW(W)} kg two sessions running. Drop to ${fmtW(nw)} kg and build back up.`, headline: `↓ ${fmtW(nw)} kg`, sets: n };
+    }
+    return { kind: "hold", w: W, targets: fill(ex.lo), msg: `Some sets fell below ${ex.lo}. Stay at ${fmtW(W)} kg and get every set to ${ex.lo}+.`, headline: `Hold ${fmtW(W)} kg`, sets: n };
+  }
+
+  // In range: same weight, add a rep to the weakest set(s)
+  const base = Array.from({ length: n }, (_, i) => atW[i] ? atW[i].r : ex.lo);
+  let minI = 0; base.forEach((v, i) => { if (v < base[minI]) minI = i; });
+  const targets = base.map((v, i) => Math.min(ex.hi, i === minI ? v + 1 : v));
+  return { kind: "hold", w: W, targets, msg: `Same weight — add a rep where you can. Move up once all ${ex.sets} sets hit ${ex.hi}.`, headline: `${fmtW(W)} kg · aim ${targets.join(" · ")}`, sets: n };
+}
+
+function lastLine(ex) {
+  const hist = historyFor(ex.id);
+  if (!hist.length) return "";
+  const sets = workSets(hist[0], ex.id);
+  const u = unitOf(ex);
+  const txt = sets.map(s => hasWeight(ex) ? `${fmtW(s.w)}×${s.r}${u}` : `${s.r}${u}`).join(" · ");
+  return `Last (${fmtDate(hist[0].date)}): ${txt}`;
+}
+
+/* ---------- Workout lifecycle ---------- */
+function baseOf(day) { return (PLAN[day] && PLAN[day].base) || day; }
+function nextDay(pair) {
+  const last = S.sessions.find(s => pair.includes(baseOf(s.day)));
+  return last && baseOf(last.day) === pair[0] ? pair[1] : pair[0];
+}
+function startWorkout(day) {
+  const now = new Date().toISOString();
+  const deload = !PLAN[day].lower && blockWeek(now) === BLOCK_WEEKS;
+  const ex = {};
+  PLAN[day].ex.forEach(e => {
+    const rc = recommend(e, deload);
+    ex[e.id] = Array.from({ length: rc.sets }, (_, i) => ({ w: hasWeight(e) ? rc.w : null, r: null, t: rc.targets[i] ?? rc.targets[0], done: false, wt: false }));
+  });
+  S.draft = { id: "s_" + Date.now(), day, date: now, deload, ex, recs: {}, updatedAt: now };
+  // freeze recommendations at start so they don't shift mid-session
+  PLAN[day].ex.forEach(e => { S.draft.recs[e.id] = recommend(e, deload); });
+  scheduleDraftSave();
+  go("workout");
+}
+function finishWorkout() {
+  const d = S.draft;
+  const ex = {};
+  let count = 0;
+  Object.entries(d.ex).forEach(([id, sets]) => {
+    const kept = sets.filter(s => s.r > 0).map(s => ({ w: s.w == null || s.w === "" ? null : +s.w, r: +s.r }));
+    if (kept.length) { ex[id] = kept; count += kept.length; }
+  });
+  if (!count) { discardWorkout(); return; }
+  const session = { id: d.id, day: d.day, date: d.date, deload: !!d.deload, ex };
+  S.sessions = [session, ...S.sessions.filter(s => s.id !== session.id)].sort((a, b) => b.date.localeCompare(a.date));
+  if (!S.settings.blockStart) { S.settings.blockStart = blockStart(); store.saveSettings(); }
+  S.draft = null;
+  clearTimeout(draftTimer);
+  store.saveSession(session);
+  store.saveDraft();
+  showSummary(session);
+}
+function discardWorkout() {
+  S.draft = null; clearTimeout(draftTimer); store.saveDraft(); go("home");
+}
+
+/* ---------- Views ---------- */
+function go(view) {
+  S.view = view;
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.nav === (view === "workout" ? "home" : view)));
+  render();
+  window.scrollTo(0, 0);
+}
+function render() {
+  const app = $("#app");
+  if (S.view === "workout" && S.draft) app.innerHTML = viewWorkout();
+  else if (S.view === "progress") app.innerHTML = viewProgress();
+  else if (S.view === "history") app.innerHTML = viewHistory();
+  else if (S.view === "more") app.innerHTML = viewMore();
+  else { S.view = "home"; app.innerHTML = viewHome(); }
+}
+
+function viewHome() {
+  const wk = blockWeek();
+  let h = "";
+  if (S.draft) {
+    h += `<div class="card"><div class="ex-name">Workout in progress</div>
+      <div class="ex-meta">${esc(PLAN[S.draft.day].name)} · started ${fmtDate(S.draft.date)}</div>
+      <button class="big-btn" data-act="resume">Resume workout</button></div>`;
+  }
+  if (backupDue()) h += `<div class="banner info">It's been a while since your last backup.<button class="big-btn alt" data-act="backup">Back up now</button></div>`;
+  if (S.sessions.length || S.settings.blockStart) {
+    if (wk === BLOCK_WEEKS) h += `<div class="banner">Week ${BLOCK_WEEKS}: upper body deload. Upper sessions this week use ~60% of sets at last week's weights. Leg days stay as your physio wrote them.</div>`;
+    else if (wk > BLOCK_WEEKS) h += `<div class="banner">Block complete (week ${wk}). Start a new block to reset the week count — your weights carry over.<button class="big-btn alt" data-act="newblock">Start new block</button></div>`;
+    else h += `<div class="banner info">Block week ${wk} of ${BLOCK_WEEKS}${wk <= 2 ? " · ease in, ~3 reps in reserve" : " · push for reps and load, 1–2 in reserve"}</div>`;
+  }
+  [["Upper body", ["A", "B"]], ["Lower body · physio", ["L1", "L2"]]].forEach(([label, pair]) => {
+  const nd = nextDay(pair);
+  const upper = pair[0] === "A";
+  const home = upper && S.settings.loc === "home";
+  h += `<div class="tag">${label}</div>`;
+  if (upper) h += `<div class="seg"><button data-act="loc" data-loc="gym" class="${home ? "" : "on"}">Gym</button><button data-act="loc" data-loc="home" class="${home ? "on" : ""}">Home</button></div>`;
+  pair.forEach(baseDay => {
+    const day = home ? baseDay + "H" : baseDay;
+    const p = PLAN[day];
+    const ups = p.ex.map(e => recommend(e, false)).filter(r => r.kind === "up").length;
+    const lastOfDay = S.sessions.find(s => s.day === day);
+    h += `<div class="card">
+      <div class="hist-item"><div><div class="ex-name">${p.name} — ${p.sub}</div>
+      <div class="ex-meta">${lastOfDay ? "Last done " + fmtDate(lastOfDay.date) : "Not done yet"}${ups ? ` · <span class="trend-up">${ups} lift${ups > 1 ? "s" : ""} ready to go up</span>` : ""}</div></div>
+      ${nd === baseDay ? '<span class="pill up">Next</span>' : ""}</div>
+      <button class="big-btn ${nd === baseDay ? "" : "alt"}" data-act="start" data-day="${day}" ${S.draft ? "disabled style='opacity:.5'" : ""}>Start ${p.name}</button></div>`;
+  });
+  });
+  h += `<p class="muted small">Enter weight and reps for each set and tap ✓. Weights are pre-filled from your last session using double progression: once every set hits the top of the rep range, the next session goes up.</p>`;
+  return h;
+}
+
+function viewWorkout() {
+  const d = S.draft, p = PLAN[d.day];
+  let h = `<div class="card" style="padding:12px 14px"><div class="ex-name">${p.name} — ${p.sub}</div><div class="ex-meta">${fmtDate(d.date)}</div></div>`;
+  if (d.deload) h += `<div class="banner">Deload session: fewer sets, same weights, nothing near failure.</div>`;
+  if (!p.lower) h += `<details><summary>Warm-up (5 min)</summary><ul class="plain">${(p.warmup || ["Band pull-aparts 2 × 15", "Scap push-ups 1 × 10", "2 lighter ramp-up sets of your first lift"]).map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
+  let lastGroup = null;
+  p.ex.forEach(ex => {
+    if (ex.group !== lastGroup) { if (ex.group) h += `<div class="tag">${esc(ex.group)}</div>`; lastGroup = ex.group; }
+    const rc = (d.recs && d.recs[ex.id]) || recommend(ex, d.deload);
+    const u = unitOf(ex);
+    const range = ex.lo === ex.hi ? `${ex.hi}${u || ""}` : `${ex.lo}–${ex.hi}${u}`;
+    const ll = lastLine(ex);
+    h += `<div class="card" data-ex="${ex.id}">
+      <div class="ex-name">${esc(ex.name)}</div>
+      <div class="ex-meta">${ex.sets} × ${range}${ex.rest ? " · rest " + ex.rest : ""}${ex.note ? " · " + esc(ex.note) : ""}</div>
+      ${ll ? `<div class="last">${esc(ll)}</div>` : ""}
+      <div class="rec ${rc.kind}"><b>${esc(rc.headline)}</b><br>${esc(rc.msg)}</div>
+      <div class="sets">${d.ex[ex.id].map((s, i) => setRow(ex, s, i)).join("")}</div>
+      <button class="add-set" data-act="addset" data-ex="${ex.id}">+ Add set</button>
+    </div>`;
+  });
+  h += `<div class="row2"><button class="big-btn alt" data-act="askdiscard">Discard</button><button class="big-btn" data-act="askfinish">Finish & save</button></div>`;
+  return h;
+}
+
+function setRow(ex, s, i) {
+  const u = unitOf(ex) || "reps";
+  const wPart = hasWeight(ex)
+    ? `<button class="step" data-act="wdec" data-ex="${ex.id}" data-i="${i}" aria-label="Decrease weight">−</button>
+       <input class="w" inputmode="decimal" data-f="w" data-ex="${ex.id}" data-i="${i}" value="${esc(fmtW(s.w))}" placeholder="kg" aria-label="Weight kg">
+       <button class="step" data-act="winc" data-ex="${ex.id}" data-i="${i}" aria-label="Increase weight">+</button>`
+    : `<span class="bw">${ex.fixed ? esc(ex.fixed) : ex.type === "secs" ? "hold" : "bodyweight"}</span>`;
+  return `<div class="set ${s.done ? "is-done" : ""}" data-row="${ex.id}-${i}">
+    <span class="n">${i + 1}</span>${wPart}
+    <input class="r" inputmode="numeric" data-f="r" data-ex="${ex.id}" data-i="${i}" value="${s.r ?? ""}" placeholder="${s.t ?? ""}" aria-label="${u}">
+    <span class="unit">${unitOf(ex) || ""}</span>
+    <button class="done" data-act="done" data-ex="${ex.id}" data-i="${i}" aria-label="Mark set done">✓</button>
+  </div>`;
+}
+
+function viewProgress() {
+  if (!S.sessions.length) return `<div class="card muted">Log a workout and your progression will show here.</div>`;
+  let h = "";
+  Object.keys(PLAN).forEach(day => {
+    h += `<div class="tag">${PLAN[day].name} — ${PLAN[day].sub}</div>`;
+    PLAN[day].ex.forEach(ex => {
+      const hist = historyFor(ex.id).slice(0, 6);
+      if (!hist.length) return;
+      const u = unitOf(ex);
+      const score = s => {
+        const sets = workSets(s, ex.id);
+        if (ex.type === "w" || ex.type === "ow") return Math.max(...sets.map(x => (+x.w || 0) * (1 + x.r / 30)));
+        if (ex.type === "carry") return Math.max(...sets.map(x => +x.w || 0));
+        return sets.reduce((a, x) => a + x.r, 0);
+      };
+      const first = score(hist[hist.length - 1]), latest = score(hist[0]);
+      const diff = latest - first;
+      const label = (ex.type === "w" || ex.type === "ow") ? "Est. 1RM" : ex.type === "carry" ? "Top kg" : `Total ${u || "reps"}`;
+      const trend = hist.length > 1 ? (diff > 0.01 ? `<span class="trend-up">▲ ${fmtW(r05(diff))}</span>` : diff < -0.01 ? `<span class="trend-down">▼ ${fmtW(r05(-diff))}</span>` : `<span class="muted">—</span>`) : "";
+      const rc = recommend(ex, false);
+      h += `<div class="card"><div class="hist-item"><div class="ex-name">${esc(ex.name)}</div><div class="small">${trend}</div></div>
+        <div class="ex-meta">Next: <span class="pill ${rc.kind}">${esc(rc.headline)}</span></div>
+        <table><tr><th>Date</th><th>Sets</th><th>${label}</th></tr>
+        ${hist.map(s => `<tr><td>${fmtDate(s.date)}</td><td>${workSets(s, ex.id).map(x => hasWeight(ex) ? `${fmtW(x.w)}×${x.r}` : `${x.r}${u}`).join(", ")}</td><td>${fmtW(r05(score(s)))}</td></tr>`).join("")}
+        </table></div>`;
+    });
+  });
+  h += `<p class="muted small">Est. 1RM uses the Epley formula on your best set — a trend line, not a max to test. Deload sessions are left out.</p>`;
+  return h;
+}
+
+function viewMore() {
+  const lb = S.settings.lastBackup ? fmtDate(S.settings.lastBackup) : "never";
+  return `<div class="card"><div class="ex-name">Back up</div>
+    <p class="muted small">Your workouts live only on this phone. Save a backup every couple of weeks to Google Drive, email or your files.</p>
+    <p class="small">Last backup: <b>${lb}</b></p>
+    <button class="big-btn" data-act="backup">Back up now</button></div>
+  <div class="card"><div class="ex-name">Restore from a backup</div>
+    <p class="muted small">Adds any workouts from a backup file that aren't already here. Nothing is overwritten.</p>
+    <label class="big-btn alt" style="text-align:center">Choose backup file<input type="file" id="restore-file" accept="application/json,.json" hidden></label>
+    <p class="small" id="restore-msg"></p></div>
+  <div class="card"><div class="ex-name">About</div>
+    <p class="muted small">Gym Hunter ${APP_VERSION} · works offline · no account, nothing leaves your phone. ${S.sessions.length} workout${S.sessions.length === 1 ? "" : "s"} logged.</p></div>`;
+}
+
+function viewHistory() {
+  if (!S.sessions.length) return `<div class="card muted">No workouts logged yet.</div>`;
+  return S.sessions.map(s => {
+    const open = S.openHist === s.id;
+    const nSets = Object.values(s.ex).reduce((a, x) => a + x.length, 0);
+    let body = "";
+    if (open) {
+      body = `<table>${PLAN[s.day].ex.filter(e => s.ex[e.id]).map(e => `<tr><td>${esc(e.name)}</td><td>${s.ex[e.id].map(x => hasWeight(e) ? `${fmtW(x.w)}×${x.r}` : `${x.r}${unitOf(e)}`).join(", ")}</td></tr>`).join("")}</table>
+        <div style="margin-top:10px;text-align:right"><button class="del" data-act="del" data-id="${s.id}">Delete workout</button></div>`;
+    }
+    return `<div class="card"><div class="hist-item">
+      <div><div class="t">${fmtDate(s.date)} · ${PLAN[s.day].name}${s.deload ? " · deload" : ""}</div><div class="ex-meta">${nSets} sets logged</div></div>
+      <button class="linkbtn" data-act="toggle" data-id="${s.id}">${open ? "Hide" : "View"}</button></div>${body}</div>`;
+  }).join("");
+}
+
+/* ---------- Modals ---------- */
+function modal(html) { $("#modal-root").innerHTML = `<div class="modal-bg" data-act="closemodal"><div class="modal">${html}</div></div>`; }
+function closeModal() { $("#modal-root").innerHTML = ""; }
+function showSummary(session) {
+  const ex = PLAN[session.day].ex.filter(e => session.ex[e.id]);
+  const rows = ex.map(e => { const rc = recommend(e, false); return `<div class="sumrow"><span>${esc(e.name)}</span><span class="pill ${rc.kind}">${esc(rc.headline)}</span></div>`; }).join("");
+  modal(`<h3>Saved 💪</h3><p class="muted small">What's next for each lift:</p>${rows}<button class="big-btn" data-act="closehome">Done</button>`);
+}
+
+/* ---------- Events ---------- */
+document.addEventListener("click", e => {
+  const nav = e.target.closest("[data-nav]");
+  if (nav) { go(nav.dataset.nav); return; }
+  const el = e.target.closest("[data-act]");
+  if (!el) return;
+  const act = el.dataset.act;
+  if (act === "closemodal" && e.target !== el) return; // clicks inside modal
+  const d = S.draft;
+  switch (act) {
+    case "start": if (!S.draft) startWorkout(el.dataset.day); break;
+    case "resume": go("workout"); break;
+    case "backup": backUp(); break;
+    case "loc": S.settings.loc = el.dataset.loc; store.saveSettings(); render(); break;
+    case "newblock": S.settings.blockStart = new Date().toISOString(); store.saveSettings(); render(); break;
+    case "wdec": case "winc": {
+      const ex = EX_BY_ID[el.dataset.ex], i = +el.dataset.i, s = d.ex[ex.id][i];
+      const step = ex.inc || 2.5;
+      const cur = s.w == null || s.w === "" ? 0 : +s.w;
+      setWeight(ex, i, r05(cur + (act === "winc" ? step : -step)));
+      break;
+    }
+    case "done": {
+      const ex = EX_BY_ID[el.dataset.ex], i = +el.dataset.i, s = d.ex[ex.id][i];
+      if (!s.done && !(s.r > 0)) { s.r = s.t; const inp = document.querySelector(`input[data-f="r"][data-ex="${ex.id}"][data-i="${i}"]`); if (inp) inp.value = s.r ?? ""; }
+      s.done = !s.done;
+      document.querySelector(`[data-row="${ex.id}-${i}"]`).classList.toggle("is-done", s.done);
+      touch();
+      break;
+    }
+    case "addset": {
+      const ex = EX_BY_ID[el.dataset.ex], sets = d.ex[ex.id], prev = sets[sets.length - 1];
+      sets.push({ w: prev ? prev.w : null, r: null, t: prev ? prev.t : ex.lo, done: false, wt: false });
+      el.previousElementSibling.insertAdjacentHTML("beforeend", setRow(ex, sets[sets.length - 1], sets.length - 1));
+      touch();
+      break;
+    }
+    case "askfinish": {
+      const n = Object.values(d.ex).reduce((a, sets) => a + sets.filter(s => s.r > 0).length, 0);
+      modal(`<h3>Finish workout?</h3><p class="muted">${n} set${n === 1 ? "" : "s"} with reps logged will be saved. Sets without reps are skipped.</p>
+        <div class="row2"><button class="big-btn alt" data-act="closemodal2">Keep going</button><button class="big-btn" data-act="finish">Save</button></div>`);
+      break;
+    }
+    case "askdiscard":
+      modal(`<h3>Discard workout?</h3><p class="muted">Nothing from this session will be saved.</p>
+        <div class="row2"><button class="big-btn alt" data-act="closemodal2">Cancel</button><button class="big-btn" style="background:var(--down);color:#2a0a06" data-act="discard">Discard</button></div>`);
+      break;
+    case "finish": closeModal(); finishWorkout(); break;
+    case "discard": closeModal(); discardWorkout(); break;
+    case "closemodal": case "closemodal2": closeModal(); break;
+    case "closehome": closeModal(); go("home"); break;
+    case "toggle": S.openHist = S.openHist === el.dataset.id ? null : el.dataset.id; render(); break;
+    case "del": {
+      if (!el.classList.contains("arm")) { el.classList.add("arm"); el.textContent = "Tap again to delete"; setTimeout(() => { el.classList.remove("arm"); el.textContent = "Delete workout"; }, 3000); break; }
+      const id = el.dataset.id;
+      S.sessions = S.sessions.filter(s => s.id !== id);
+      store.deleteSession(id);
+      S.openHist = null; render();
+      break;
+    }
+  }
+});
+
+function setWeight(ex, i, val) {
+  const sets = S.draft.ex[ex.id];
+  sets[i].w = val; sets[i].wt = true;
+  const inp = document.querySelector(`input[data-f="w"][data-ex="${ex.id}"][data-i="${i}"]`);
+  if (inp && document.activeElement !== inp) inp.value = fmtW(val);
+  // carry a changed weight forward to later sets you haven't touched or finished
+  for (let j = i + 1; j < sets.length; j++) {
+    if (sets[j].done || sets[j].wt) break;
+    sets[j].w = val;
+    const nx = document.querySelector(`input[data-f="w"][data-ex="${ex.id}"][data-i="${j}"]`);
+    if (nx) nx.value = fmtW(val);
+  }
+  touch();
+}
+
+document.addEventListener("input", e => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.f || !S.draft) return;
+  const ex = EX_BY_ID[el.dataset.ex], i = +el.dataset.i;
+  const raw = el.value.replace(",", ".").trim();
+  if (el.dataset.f === "w") {
+    const v = raw === "" || raw === "-" ? null : parseFloat(raw);
+    if (raw === "" || !isNaN(v)) setWeight(ex, i, v);
+  } else {
+    const v = parseInt(raw, 10);
+    S.draft.ex[ex.id][i].r = isNaN(v) ? null : v;
+    touch();
+  }
+});
+document.addEventListener("change", e => {
+  if (e.target.id !== "restore-file" || !e.target.files[0]) return;
+  e.target.files[0].text().then(t => { const msg = restoreFrom(t); render(); const el = $("#restore-msg"); if (el) el.textContent = msg; });
+});
+// Select the whole number when a box is tapped, so typing replaces it
+let justFocused = null;
+document.addEventListener("focusin", e => { if (e.target.matches && e.target.matches(".set input")) { e.target.select(); justFocused = e.target; } });
+document.addEventListener("pointerup", e => { if (justFocused && e.target === justFocused) { e.preventDefault(); justFocused.select(); } justFocused = null; });
+document.addEventListener("touchend", e => { if (justFocused && e.target === justFocused) { e.preventDefault(); justFocused.focus(); justFocused.select(); } justFocused = null; }, { passive: false });
+
+function touch() { S.draft.updatedAt = new Date().toISOString(); scheduleDraftSave(); }
+
+/* ---------- Boot ---------- */
+(function boot() {
+  const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  S.sessions = (get("gh_sessions") || []).sort((a, b) => b.date.localeCompare(a.date));
+  S.draft = get("gh_draft");
+  S.settings = get("gh_settings") || {};
+  render();
+  idleStatus();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();
+</script>
+</body>
+</html>
