@@ -154,7 +154,7 @@ const PLAN = {
     { id:"h_slam",      name:"Slam ball slam",            sets:3, lo:10, hi:12, inc:5,   type:"w",  maxW:10, startW:5, group:"Abs circuit", harder:"a faster, harder slam — full extension each rep" },
     { id:"dead_bug",    name:"Dead bug",                  sets:3, lo:8,  hi:12,          type:"bw", group:"Abs circuit", note:"reps per side · slow", harder:"hold the 5 kg med ball overhead" },
     { id:"h_shoulder_tap", name:"Plank shoulder taps",    sets:3, lo:10, hi:20,          type:"bw", group:"Abs circuit", note:"reps per side · hips still", harder:"feet closer together" },
-    { id:"h_rope_waves", name:"Battle rope alternating waves", sets:6, lo:20, hi:30, type:"secs", group:"Finisher · rest 40 s between rounds", note:"seconds of work · stay in a half squat, big fast waves", harder:"cut rest to 30 s, or switch to in-and-out waves" }
+    { id:"h_rope_waves", name:"Battle rope alternating waves", sets:6, lo:20, hi:30, type:"secs", group:"Battle rope · rest 40 s between rounds", note:"seconds of work · stay in a half squat, big fast waves", harder:"cut rest to 30 s, or switch to in-and-out waves" }
   ]},
   BH: { name: "Session B (home)", sub: "Pull emphasis", base: "B", home: true,
     warmup: ["Skipping rope 2 min", "Scap push-ups 1 × 10", "Empty-bar rows 1 × 10"], ex: [
@@ -167,7 +167,7 @@ const PLAN = {
     { id:"h_side_slam", name:"Rotational slam ball slam", sets:3, lo:8,  hi:10, inc:5,   type:"w",  maxW:10, startW:5, group:"Abs circuit", note:"reps per side", harder:"more speed and rotation" },
     { id:"h_rev_crunch",name:"Reverse crunch",            sets:3, lo:10, hi:15,          type:"bw", group:"Abs circuit", harder:"hold the 5 kg med ball between your knees" },
     { id:"side_plank",  name:"Side plank",                sets:3, lo:30, hi:45,          type:"secs", group:"Abs circuit", note:"seconds per side", harder:"add a plate on the hip or extend to 60 s" },
-    { id:"h_rope_slams", name:"Battle rope double-arm slams", sets:6, lo:20, hi:30, type:"secs", group:"Finisher · rest 40 s between rounds", note:"seconds of work · drive from the hips, rope hits hard", harder:"cut rest to 30 s, or add a squat jump every 5 slams" }
+    { id:"h_rope_slams", name:"Battle rope double-arm slams", sets:6, lo:20, hi:30, type:"secs", group:"Battle rope · rest 40 s between rounds", note:"seconds of work · drive from the hips, rope hits hard", harder:"cut rest to 30 s, or add a squat jump every 5 slams" }
   ]},
   L1: { name: "Leg Day 1", sub: "Physio program", lower: true, ex: [
     { id:"tbdl",        name:"Trap bar deadlift",           sets:4, lo:6,  hi:6,  inc:5,   type:"w",  group:"A · superset" },
@@ -190,7 +190,19 @@ const PLAN = {
     { id:"pallof_l",    name:"Pallof press",                sets:3, lo:10, hi:10, inc:2.5, type:"w",  group:"C · circuit", note:"reps per side" }
   ]}
 };
-Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (p.lower) e.physio = true; }));
+// Short ab finisher at the end of every session (2 rounds, about 4 minutes)
+const FIN_GROUP = "Ab finisher · 2 rounds · 30 s rest between rounds";
+const FIN = {
+  hollow:   { id:"fin_hollow",     name:"Hollow hold",       sets:2, lo:20, hi:40, type:"secs", note:"seconds · lower back pressed into the floor", harder:"arms overhead and legs lower" },
+  bicycle:  { id:"fin_bicycle",    name:"Bicycle crunch",    sets:2, lo:12, hi:20, type:"bw",   note:"reps per side · slow, full twist", harder:"a 2 s pause on each side" },
+  plank:    { id:"fin_plank",      name:"Front plank",       sets:2, lo:30, hi:60, type:"secs", note:"seconds · squeeze glutes, ribs down", harder:"lift one foot, swapping halfway" },
+  climber:  { id:"fin_climber",    name:"Mountain climbers", sets:2, lo:20, hi:40, type:"secs", note:"seconds · hips level", harder:"cross-body knees, faster" },
+  twist:    { id:"fin_twist",      name:"Russian twist",     sets:2, lo:10, hi:20, type:"bw",   fixed:"5 kg med ball", note:"reps per side · feet up if you can", harder:"use the 10 kg ball" },
+  revcrunch:{ id:"fin_rev_crunch", name:"Reverse crunch",    sets:2, lo:10, hi:20, type:"bw",   note:"curl the hips up, 2 s lowering", harder:"a 3 s lowering" }
+};
+[["A", "hollow", "bicycle"], ["B", "plank", "climber"], ["AH", "hollow", "twist"], ["BH", "plank", "climber"], ["L1", "plank", "bicycle"], ["L2", "hollow", "revcrunch"]]
+  .forEach(([day, ...keys]) => keys.forEach(k => PLAN[day].ex.push({ ...FIN[k], group: FIN_GROUP, fin: true })));
+Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (p.lower && !e.fin) e.physio = true; }));
 const ALL_EX = Object.values(PLAN).flatMap(p => p.ex);
 const EX_BY_ID = Object.fromEntries([...ALL_EX].reverse().map(e => [e.id, e]));
 const BLOCK_WEEKS = 8;
@@ -214,7 +226,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus("Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.2.0";
 function cacheLocal() {
   try {
     localStorage.setItem("gh_sessions", JSON.stringify(S.sessions));
