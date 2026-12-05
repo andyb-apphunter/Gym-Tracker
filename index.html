@@ -57,7 +57,9 @@
   .done{margin-left:auto;width:48px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--muted);font-size:20px}
   .set.is-done .done{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
   .set.is-done input{border-color:#2c5f4f}
-  .add-set{margin-top:8px;background:none;border:1px dashed var(--line);color:var(--muted);border-radius:10px;padding:8px;width:100%;font-size:13px}
+  .setbtns{display:flex;gap:8px;margin-top:8px}
+  .add-set{flex:1;background:none;border:1px dashed var(--line);color:var(--muted);border-radius:10px;padding:10px 8px;font-size:13px}
+  .add-set.rm.arm{border-style:solid;border-color:var(--down);color:var(--down)}
   .seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:12px}
   .seg button{flex:1;border:0;background:none;color:var(--muted);padding:10px;border-radius:9px;font-weight:700;font-size:15px}
   .seg button.on{background:var(--accent);color:var(--accent-ink)}
@@ -92,6 +94,20 @@
   td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
   th{color:var(--muted);font-weight:600}
   .trend-up{color:var(--up)} .trend-down{color:var(--down)}
+  .timer{position:fixed;left:0;right:0;bottom:0;z-index:8;background:#14171d;border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
+  .timer[hidden]{display:none}
+  .timer .in{max-width:560px;margin:0 auto;display:flex;align-items:center;gap:10px}
+  .timer .lbl{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .timer .t{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+  .timer .grow{flex:1;min-width:0}
+  .timer .bar{height:4px;background:var(--line);border-radius:4px;margin-top:6px;overflow:hidden}
+  .timer .bar i{display:block;height:100%;background:var(--accent);width:100%}
+  .timer button{border:1px solid var(--line);background:var(--card2);color:var(--text);border-radius:10px;height:44px;padding:0 10px;font-size:14px;font-weight:700}
+  .timer.go{background:#173a30;border-top-color:var(--accent)}
+  .timer.go .t{color:var(--accent)}
+  body.timing{padding-bottom:calc(env(safe-area-inset-bottom) + 96px)}
+  .toggle{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;font-size:15px}
+  .toggle input{width:22px;height:22px;accent-color:var(--accent)}
   .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:10}
   .modal{background:var(--card);border:1px solid var(--line);border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:560px}
   .modal h3{margin:0 0 6px}
@@ -116,6 +132,10 @@
   <main id="app"></main>
 </div>
 <div id="modal-root"></div>
+<div id="timer" class="timer" hidden><div class="in">
+  <div class="grow"><div class="lbl" id="t-lbl">Rest</div><div class="t" id="t-time">0:00</div><div class="bar"><i id="t-bar"></i></div></div>
+  <button data-act="t-minus">−15</button><button data-act="t-plus">+15</button><button data-act="t-skip">Skip</button>
+</div></div>
 
 <script>
 /* ---------- Plan ---------- */
@@ -226,7 +246,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus("Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.3.0";
 function cacheLocal() {
   try {
     localStorage.setItem("gh_sessions", JSON.stringify(S.sessions));
@@ -408,6 +428,7 @@ function startWorkout(day, demo) {
   go("workout");
 }
 function finishWorkout() {
+  stopTimer();
   const d = W();
   if (isDemo()) { finishDemo(); return; }
   const ex = {};
@@ -427,6 +448,7 @@ function finishWorkout() {
   showSummary(session);
 }
 function discardWorkout() {
+  stopTimer();
   if (isDemo()) { S.demo = null; S.active = null; go("home"); return; }
   S.draft = null; clearTimeout(draftTimer); store.saveDraft(); go("home");
 }
@@ -538,7 +560,7 @@ function cardHtml(ex) {
     ${ll ? `<div class="last">${esc(ll)}</div>` : ""}
     <div class="rec ${rc.kind}"><b>${esc(rc.headline)}</b><br>${esc(rc.msg)}</div>
     <div class="sets">${d.ex[ex.id].map((s, i) => setRow(ex, s, i)).join("")}</div>
-    <button class="add-set" data-act="addset" data-ex="${ex.id}">+ Add set</button>
+    <div class="setbtns"><button class="add-set" data-act="addset" data-ex="${ex.id}">+ Add set</button>${d.ex[ex.id].length > 1 ? `<button class="add-set rm" data-act="rmset" data-ex="${ex.id}">− Remove last set</button>` : ""}</div>
   </div>`;
 }
 function viewWorkout() {
@@ -634,6 +656,10 @@ function viewMore() {
     <p class="muted small">Adds any workouts from a backup file that aren't already here. Nothing is overwritten.</p>
     <label class="big-btn alt" style="text-align:center">Choose backup file<input type="file" id="restore-file" accept="application/json,.json" hidden></label>
     <p class="small" id="restore-msg"></p></div>
+  <div class="card"><div class="ex-name">Rest timer</div>
+    <label class="toggle">Start a rest timer when I tick a set<input type="checkbox" data-set="timerOff" ${S.settings.timerOff ? "" : "checked"}></label>
+    <label class="toggle">Beep when rest is over<input type="checkbox" data-set="soundOff" ${S.settings.soundOff ? "" : "checked"}></label>
+    <p class="muted small">Uses the shorter end of each rest. In supersets and circuits it starts after the last exercise of each round. Keep the app open: the screen stays on while the timer runs.</p></div>
   <div class="card"><div class="ex-name">About</div>
     <p class="muted small">Gym Hunter ${APP_VERSION} · works offline · no account, nothing leaves your phone. ${S.sessions.length} workout${S.sessions.length === 1 ? "" : "s"} logged.</p></div>`;
 }
@@ -654,6 +680,79 @@ function viewHistory() {
   }).join("");
 }
 
+/* ---------- Rest timer ---------- */
+// Rest uses the lower end of each range. Supersets/circuits rest only after the last exercise of the round.
+const GROUP_REST = { "Abs circuit": 30, "A · superset": 90, "B · circuit": 60, "C · circuit": 60 };
+function parseSecs(t) {
+  const m = String(t || "").match(/(\d+)\s*(?:–\s*\d+\s*)?(min|s)\b/);
+  return m ? +m[1] * (m[2] === "min" ? 60 : 1) : null;
+}
+function restFor(exId, day) {
+  const list = PLAN[day].ex, i = list.findIndex(e => e.id === exId), ex = list[i];
+  if (!ex) return null;
+  if (ex.group) {
+    const next = list[i + 1];
+    if (next && next.group === ex.group) return null; // not the last exercise of the round yet
+    return parseSecs(ex.group) ?? GROUP_REST[ex.group] ?? 60;
+  }
+  return parseSecs(ex.rest);
+}
+let T = null, tLoop = null, audioCtx = null, wakeLock = null;
+function unlockAudio() {
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === "suspended") audioCtx.resume(); } catch {}
+}
+function beep() {
+  if (S.settings.soundOff || !audioCtx) return;
+  try {
+    [0, 0.25, 0.5].forEach(at => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+      const t0 = audioCtx.currentTime + at;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.4, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+      o.start(t0); o.stop(t0 + 0.2);
+    });
+  } catch {}
+}
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch {}
+}
+function startTimer(secs, label) {
+  if (S.settings.timerOff || !secs) return;
+  T = { end: Date.now() + secs * 1000, total: secs, label, fired: false };
+  try { localStorage.setItem("gh_timer", JSON.stringify(T)); } catch {}
+  showTimer();
+}
+function stopTimer() {
+  T = null; clearInterval(tLoop); tLoop = null;
+  try { localStorage.removeItem("gh_timer"); } catch {}
+  $("#timer").hidden = true; $("#timer").classList.remove("go"); document.body.classList.remove("timing");
+  keepAwake(false);
+}
+function showTimer() {
+  $("#timer").hidden = false; document.body.classList.add("timing");
+  keepAwake(true);
+  clearInterval(tLoop); tLoop = setInterval(drawTimer, 250); drawTimer();
+}
+function drawTimer() {
+  if (!T) return;
+  const left = Math.max(0, Math.ceil((T.end - Date.now()) / 1000));
+  $("#t-time").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  $("#t-bar").style.width = `${Math.min(100, (left / T.total) * 100)}%`;
+  if (left > 0) { $("#t-lbl").textContent = `Rest ${fmtRest(T.total)} · ${T.label}`; return; }
+  if (T.fired) { $("#t-time").textContent = "Go!"; return; }
+  {
+    T.fired = true;
+    $("#timer").classList.add("go"); $("#t-lbl").textContent = "Rest done — next set"; $("#t-time").textContent = "Go!";
+    beep(); try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch {}
+    setTimeout(() => { if (T && T.fired) stopTimer(); }, 6000);
+  }
+}
+function fmtRest(s) { return s >= 60 && s % 60 === 0 ? `${s / 60} min` : s > 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s} s`; }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && T) drawTimer(); });
+
 /* ---------- Modals ---------- */
 function modal(html) { $("#modal-root").innerHTML = `<div class="modal-bg" data-act="closemodal"><div class="modal">${html}</div></div>`; }
 function closeModal() { $("#modal-root").innerHTML = ""; }
@@ -670,6 +769,15 @@ document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]");
   if (!el) return;
   const act = el.dataset.act;
+  if (act === "t-skip") { stopTimer(); return; }
+  if (act === "t-minus" || act === "t-plus") {
+    if (!T) return;
+    T.end += (act === "t-plus" ? 15000 : -15000); T.total = Math.max(T.total, Math.ceil((T.end - Date.now()) / 1000));
+    if (T.end <= Date.now()) T.end = Date.now();
+    T.fired = false; $("#timer").classList.remove("go");
+    try { localStorage.setItem("gh_timer", JSON.stringify(T)); } catch {}
+    drawTimer(); return;
+  }
   if (act === "closemodal" && e.target !== el) return; // clicks inside modal
   const d = W();
   switch (act) {
@@ -711,6 +819,7 @@ document.addEventListener("click", e => {
       const ex = EX_BY_ID[el.dataset.ex], i = +el.dataset.i, s = d.ex[ex.id][i];
       if (!s.done && !(s.r > 0)) { s.r = s.t; const inp = document.querySelector(`input[data-f="r"][data-ex="${ex.id}"][data-i="${i}"]`); if (inp) inp.value = s.r ?? ""; }
       s.done = !s.done;
+      if (s.done) { unlockAudio(); const rest = restFor(ex.id, d.day); if (rest) startTimer(rest, ex.group ? ex.group.split(" · ")[0] : ex.name); }
       document.querySelector(`[data-row="${ex.id}-${i}"]`).classList.toggle("is-done", s.done);
       if (s.done) delete d.skipped[ex.id];
       touch();
@@ -729,7 +838,21 @@ document.addEventListener("click", e => {
       if (exState(EX_BY_ID[el.dataset.ex]).k === "done") d.open[el.dataset.ex] = true;
       const ex = EX_BY_ID[el.dataset.ex], sets = d.ex[ex.id], prev = sets[sets.length - 1];
       sets.push({ w: prev ? prev.w : null, r: null, t: prev ? prev.t : ex.lo, done: false, wt: false });
-      el.previousElementSibling.insertAdjacentHTML("beforeend", setRow(ex, sets[sets.length - 1], sets.length - 1));
+      d.open[ex.id] = true; refreshCard(ex.id);
+      touch();
+      break;
+    }
+    case "rmset": {
+      const ex = EX_BY_ID[el.dataset.ex], sets = d.ex[ex.id], last = sets[sets.length - 1];
+      if (sets.length <= 1) break;
+      // a set with numbers already logged needs a second tap
+      if ((last.done || last.r > 0) && !el.classList.contains("arm")) {
+        el.classList.add("arm"); el.textContent = "Tap again to remove set " + sets.length;
+        setTimeout(() => { if (el.isConnected) { el.classList.remove("arm"); el.textContent = "− Remove last set"; } }, 3000);
+        break;
+      }
+      sets.pop();
+      d.open[ex.id] = true; refreshCard(ex.id);
       touch();
       break;
     }
@@ -792,6 +915,7 @@ document.addEventListener("input", e => {
   }
 });
 document.addEventListener("change", e => {
+  if (e.target.dataset && e.target.dataset.set) { S.settings[e.target.dataset.set] = !e.target.checked; cacheLocal(); if (S.settings.timerOff) stopTimer(); return; }
   if (e.target.id !== "restore-file" || !e.target.files[0]) return;
   e.target.files[0].text().then(t => { const msg = restoreFrom(t); render(); const el = $("#restore-msg"); if (el) el.textContent = msg; });
 });
@@ -813,6 +937,7 @@ function touch() { if (isDemo()) return; S.draft.updatedAt = new Date().toISOStr
   render();
   idleStatus();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  try { const t = JSON.parse(localStorage.getItem("gh_timer")); if (t && t.end > Date.now() - 6000) { T = t; showTimer(); } else localStorage.removeItem("gh_timer"); } catch {}
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
 </script>
