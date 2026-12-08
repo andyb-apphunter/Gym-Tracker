@@ -109,16 +109,16 @@
   .toggle{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;font-size:15px}
   .toggle input{width:22px;height:22px;accent-color:var(--accent)}
   .holdbtn{height:44px;border-radius:10px;border:1px solid var(--accent);background:#173a30;color:var(--accent);font-weight:700;font-size:14px}
-  .hold{position:fixed;inset:0;z-index:12;background:#0c0e12;display:flex;align-items:center;justify-content:center;padding:24px}
-  .hold[hidden]{display:none}
+  .holdscreen{position:fixed;inset:0;z-index:12;background:#0c0e12;display:flex;align-items:center;justify-content:center;padding:24px}
+  .holdscreen[hidden]{display:none}
   .hold-in{width:100%;max-width:420px;text-align:center}
   .h-ex{font-size:18px;font-weight:700}
   .h-sub{color:var(--muted);font-size:14px;margin-top:2px}
   .h-lbl{margin-top:28px;font-size:16px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--hold)}
-  .hold.go .h-lbl{color:var(--accent)}
+  .holdscreen.go .h-lbl{color:var(--accent)}
   .h-big{font-size:110px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;margin:6px 0 18px}
-  .hold .bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-bottom:28px}
-  .hold .bar i{display:block;height:100%;background:var(--accent)}
+  .holdscreen .bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-bottom:28px}
+  .holdscreen .bar i{display:block;height:100%;background:var(--accent)}
   .chartwrap{position:relative;margin-top:8px;touch-action:pan-y}
   .chartwrap svg{display:block;width:100%;height:auto}
   .ctip{position:absolute;top:0;pointer-events:none;background:#0c0e12;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;line-height:1.35;white-space:nowrap;transform:translateX(-50%)}
@@ -151,7 +151,7 @@
   <main id="app"></main>
 </div>
 <div id="modal-root"></div>
-<div id="hold" class="hold" hidden><div class="hold-in">
+<div id="hold" class="holdscreen" hidden><div class="hold-in">
   <div class="h-ex" id="h-ex"></div><div class="h-sub" id="h-sub"></div>
   <div class="h-lbl" id="h-lbl"></div><div class="h-big" id="h-big"></div>
   <div class="bar"><i id="h-bar"></i></div>
@@ -271,7 +271,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus("Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.4.1";
 function cacheLocal() {
   try {
     localStorage.setItem("gh_sessions", JSON.stringify(S.sessions));

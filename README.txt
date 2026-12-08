@@ -1,4 +1,4 @@
-GYM HUNTER 1.4.0 — putting it online (about 10 minutes, once)
+GYM HUNTER 1.4.1 — putting it online (about 10 minutes, once)
 
 1. Sign in at github.com (the account you use for your other Hunter apps).
 2. Click + (top right) > New repository.
