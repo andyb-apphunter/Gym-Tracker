@@ -108,6 +108,25 @@
   body.timing{padding-bottom:calc(env(safe-area-inset-bottom) + 96px)}
   .toggle{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;font-size:15px}
   .toggle input{width:22px;height:22px;accent-color:var(--accent)}
+  .holdbtn{height:44px;border-radius:10px;border:1px solid var(--accent);background:#173a30;color:var(--accent);font-weight:700;font-size:14px}
+  .hold{position:fixed;inset:0;z-index:12;background:#0c0e12;display:flex;align-items:center;justify-content:center;padding:24px}
+  .hold[hidden]{display:none}
+  .hold-in{width:100%;max-width:420px;text-align:center}
+  .h-ex{font-size:18px;font-weight:700}
+  .h-sub{color:var(--muted);font-size:14px;margin-top:2px}
+  .h-lbl{margin-top:28px;font-size:16px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--hold)}
+  .hold.go .h-lbl{color:var(--accent)}
+  .h-big{font-size:110px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;margin:6px 0 18px}
+  .hold .bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-bottom:28px}
+  .hold .bar i{display:block;height:100%;background:var(--accent)}
+  .chartwrap{position:relative;margin-top:8px;touch-action:pan-y}
+  .chartwrap svg{display:block;width:100%;height:auto}
+  .ctip{position:absolute;top:0;pointer-events:none;background:#0c0e12;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;line-height:1.35;white-space:nowrap;transform:translateX(-50%)}
+  .ctip[hidden]{display:none}
+  .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:8px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .legend svg{width:22px;height:8px}
+  select.exsel{width:100%;height:44px;margin-top:8px;border-radius:10px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:15px;padding:0 10px}
   .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:10}
   .modal{background:var(--card);border:1px solid var(--line);border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:560px}
   .modal h3{margin:0 0 6px}
@@ -132,6 +151,12 @@
   <main id="app"></main>
 </div>
 <div id="modal-root"></div>
+<div id="hold" class="hold" hidden><div class="hold-in">
+  <div class="h-ex" id="h-ex"></div><div class="h-sub" id="h-sub"></div>
+  <div class="h-lbl" id="h-lbl"></div><div class="h-big" id="h-big"></div>
+  <div class="bar"><i id="h-bar"></i></div>
+  <div class="row2"><button class="big-btn alt" data-act="hold-cancel">Cancel</button><button class="big-btn" data-act="hold-stop" id="h-stop">Stop &amp; log</button></div>
+</div></div>
 <div id="timer" class="timer" hidden><div class="in">
   <div class="grow"><div class="lbl" id="t-lbl">Rest</div><div class="t" id="t-time">0:00</div><div class="bar"><i id="t-bar"></i></div></div>
   <button data-act="t-minus">−15</button><button data-act="t-plus">+15</button><button data-act="t-skip">Skip</button>
@@ -246,7 +271,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus("Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.4.0";
 function cacheLocal() {
   try {
     localStorage.setItem("gh_sessions", JSON.stringify(S.sessions));
@@ -357,8 +382,8 @@ function recommend(ex, deload) {
     return { kind: "hold", w: null, targets, msg: `Beat last time by ${step}${u || " rep"} per set.`, headline: `Aim ${targets.join(" · ")}${u}`, sets: n };
   }
 
-  // Weighted
-  const W = Math.max(...last.map(s => +s.w || 0));
+  // Weighted: progress from the weight you actually worked at (the one most sets used)
+  const W = workingWeight(last);
   const atW = last.filter(s => (+s.w || 0) === W);
 
   if (deload) {
@@ -394,6 +419,14 @@ function recommend(ex, deload) {
   return { kind: "hold", w: W, targets, msg: `Same weight — add a rep where you can. Move up once all ${ex.sets} sets hit ${ex.hi}.`, headline: `${fmtW(W)} kg · aim ${targets.join(" · ")}`, sets: n };
 }
 
+// The weight most sets were done at; on a tie, the weight you finished on
+function workingWeight(sets) {
+  const count = {};
+  sets.forEach(x => { const w = +x.w || 0; count[w] = (count[w] || 0) + 1; });
+  const top = Math.max(...Object.values(count));
+  for (let i = sets.length - 1; i >= 0; i--) { const w = +sets[i].w || 0; if (count[w] === top) return w; }
+  return 0;
+}
 function lastLine(ex) {
   const hist = historyFor(ex.id);
   if (!hist.length) return "";
@@ -606,7 +639,9 @@ function setRow(ex, s, i) {
     ? `<button class="step" data-act="wdec" data-ex="${ex.id}" data-i="${i}" aria-label="Decrease weight">−</button>
        <input class="w" inputmode="decimal" data-f="w" data-ex="${ex.id}" data-i="${i}" value="${esc(fmtW(s.w))}" placeholder="kg" aria-label="Weight kg">
        <button class="step" data-act="winc" data-ex="${ex.id}" data-i="${i}" aria-label="Increase weight">+</button>`
-    : `<span class="bw">${ex.fixed ? esc(ex.fixed) : ex.type === "secs" ? "hold" : "bodyweight"}</span>`;
+    : ex.type === "secs"
+      ? `<button class="bw holdbtn" data-act="hold" data-ex="${ex.id}" data-i="${i}" aria-label="Start timer for this set">▶ Start</button>`
+      : `<span class="bw">${ex.fixed ? esc(ex.fixed) : "bodyweight"}</span>`;
   return `<div class="set ${s.done ? "is-done" : ""}" data-row="${ex.id}-${i}">
     <span class="n">${i + 1}</span>${wPart}
     <input class="r" inputmode="numeric" data-f="r" data-ex="${ex.id}" data-i="${i}" value="${s.r ?? ""}" placeholder="${s.t ?? ""}" aria-label="${u}">
@@ -666,7 +701,7 @@ function viewMore() {
 
 function viewHistory() {
   if (!S.sessions.length) return `<div class="card muted">No workouts logged yet.</div>`;
-  return S.sessions.map(s => {
+  return chartCard() + S.sessions.map(s => {
     const open = S.openHist === s.id;
     const nSets = Object.values(s.ex).reduce((a, x) => a + x.length, 0);
     let body = "";
@@ -753,6 +788,176 @@ function drawTimer() {
 function fmtRest(s) { return s >= 60 && s % 60 === 0 ? `${s / 60} min` : s > 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s} s`; }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && T) drawTimer(); });
 
+function toggleDone(ex, i) {
+      const d = W(), s = d.ex[ex.id][i];
+      if (!s.done && !(s.r > 0)) { s.r = s.t; const inp = document.querySelector(`input[data-f="r"][data-ex="${ex.id}"][data-i="${i}"]`); if (inp) inp.value = s.r ?? ""; }
+      s.done = !s.done;
+      if (s.done) { unlockAudio(); const rest = restFor(ex.id, d.day); if (rest) startTimer(rest, ex.group ? ex.group.split(" · ")[0] : ex.name); }
+      document.querySelector(`[data-row="${ex.id}-${i}"]`).classList.toggle("is-done", s.done);
+      if (s.done) delete d.skipped[ex.id];
+      touch();
+      if (exState(ex).k === "done") {
+        // exercise finished: fold it away and move to the next one still to do
+        delete d.open[ex.id];
+        setTimeout(() => {
+          refreshCard(ex.id);
+          const nx = nextPending(ex.id);
+          if (nx) { d.open[nx.id] = true; refreshCard(nx.id); jumpTo(nx.id); }
+        }, 350);
+      } else { const ch = $("#chips"); if (ch) ch.innerHTML = chipsHtml(); }
+      }
+
+/* ---------- Timed sets: 5 s countdown, then the hold ---------- */
+let H = null;
+function tone(freq, dur) {
+  if (S.settings.soundOff || !audioCtx) return;
+  try {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t0 = audioCtx.currentTime;
+    o.frequency.value = freq; o.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.4, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  } catch {}
+}
+function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch {} }
+function startHold(ex, i) {
+  if (H || !W()) return;
+  unlockAudio();
+  const s = W().ex[ex.id][i];
+  const target = s.r > 0 ? +s.r : (+s.t || ex.lo);
+  stopTimer();
+  H = { ex, i, target, phase: "prep", t0: Date.now(), lastSec: null };
+  $("#h-ex").textContent = ex.name;
+  $("#h-sub").textContent = `Set ${i + 1} · ${target} s${ex.note && /per side/.test(ex.note) ? " per side" : ""}`;
+  $("#hold").classList.remove("go"); $("#hold").hidden = false;
+  keepAwake(true);
+  H.loop = setInterval(drawHold, 100); drawHold();
+}
+function drawHold() {
+  if (!H) return;
+  const now = Date.now();
+  if (H.phase === "prep") {
+    const left = 5 - Math.floor((now - H.t0) / 1000);
+    if (left > 0) {
+      if (left !== H.lastSec) { H.lastSec = left; tone(660, 0.12); }
+      $("#h-lbl").textContent = "Get ready"; $("#h-big").textContent = left;
+      $("#h-bar").style.width = `${(left / 5) * 100}%`; $("#h-stop").style.visibility = "hidden";
+      return;
+    }
+    H.phase = "go"; H.t1 = now; tone(1100, 0.35); buzz(200);
+    $("#hold").classList.add("go"); $("#h-stop").style.visibility = "visible";
+  }
+  const el = (now - H.t1) / 1000, left = Math.max(0, Math.ceil(H.target - el));
+  $("#h-lbl").textContent = "Go — hold it";
+  $("#h-big").textContent = left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : left;
+  $("#h-bar").style.width = `${Math.max(0, (1 - el / H.target) * 100)}%`;
+  if (el >= H.target) { beep(); buzz([300, 150, 300]); endHold(true, H.target); }
+}
+function endHold(record, secs) {
+  if (!H) return;
+  clearInterval(H.loop);
+  const h = H; H = null;
+  $("#hold").hidden = true;
+  if (record && h.phase === "go") {
+    const got = secs ?? Math.min(h.target, Math.round((Date.now() - h.t1) / 1000));
+    if (got > 0) {
+      const set = W().ex[h.ex.id][h.i];
+      set.r = got;
+      const inp = document.querySelector(`input[data-f="r"][data-ex="${h.ex.id}"][data-i="${h.i}"]`); if (inp) inp.value = got;
+      if (!set.done) toggleDone(h.ex, h.i); else touch();
+    }
+  }
+  if (!T) keepAwake(false);
+}
+
+/* ---------- Progress chart ---------- */
+const C_A = "#2fae83", C_B = "#6f9cf0"; // validated against the dark card surface
+let CH = null;
+function chartSeries(ex) {
+  const hist = historyFor(ex.id).slice().reverse();
+  const weighted = ex.type === "w" || ex.type === "carry" || (ex.type === "ow" && hist.some(s => workSets(s, ex.id).some(x => +x.w)));
+  const pts = hist.map(s => {
+    const sets = workSets(s, ex.id);
+    const p = { date: s.date, sets: sets.map(x => hasWeight(ex) && weighted ? `${fmtW(x.w)}×${x.r}` : `${x.r}${unitOf(ex)}`).join(", ") };
+    if (weighted) {
+      p.a = workingWeight(sets);
+      if (ex.type === "w") p.b = r05(Math.max(...sets.map(x => (+x.w || 0) * (1 + x.r / 30))));
+    } else p.a = Math.max(...sets.map(x => +x.r || 0));
+    return p;
+  });
+  const unit = weighted ? "kg" : ex.type === "secs" ? "s" : " reps";
+  const nameA = weighted ? (ex.type === "ow" ? "Added weight" : "Working weight") : ex.type === "secs" ? "Best hold" : "Best set";
+  return { pts, unit, nameA, nameB: ex.type === "w" ? "Est. 1RM" : null };
+}
+function niceStep(range) {
+  const raw = range / 4, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  return [1, 2, 2.5, 5, 10].map(m => m * mag).find(st => st >= raw) || mag * 10;
+}
+function chartCard() {
+  const ids = [], seen = new Set();
+  Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (!seen.has(e.id) && historyFor(e.id).length) { seen.add(e.id); ids.push({ id: e.id, plan: p }); } }));
+  if (!ids.length) return "";
+  let sel = S.settings.chartEx;
+  if (!ids.some(x => x.id === sel)) sel = ids[0].id;
+  const groups = {};
+  ids.forEach(x => { const g = x.plan.name; (groups[g] = groups[g] || []).push(x.id); });
+  const options = Object.entries(groups).map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(id => `<option value="${id}" ${id === sel ? "selected" : ""}>${esc(EX_BY_ID[id].name)}</option>`).join("")}</optgroup>`).join("");
+  const ex = EX_BY_ID[sel], ser = chartSeries(ex), pts = ser.pts;
+  // geometry
+  const Wd = 340, Ht = 190, L = 38, R = 52, Tp = 12, B = 24, pw = Wd - L - R, ph = Ht - Tp - B;
+  const vals = pts.flatMap(p => [p.a, p.b].filter(v => v != null));
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { lo -= Math.max(1, lo * 0.1); hi += Math.max(1, hi * 0.1); }
+  const step = niceStep(hi - lo);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const t0 = new Date(pts[0].date).getTime(), t1 = new Date(pts[pts.length - 1].date).getTime();
+  const x = d => pts.length === 1 ? L + pw / 2 : L + ((new Date(d).getTime() - t0) / (t1 - t0 || 1)) * pw;
+  const y = v => Tp + ph - ((v - lo) / (hi - lo)) * ph;
+  let g = "";
+  for (let v = lo; v <= hi + 1e-9; v += step) g += `<line x1="${L}" x2="${L + pw}" y1="${y(v)}" y2="${y(v)}" stroke="#2a2f3a" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" fill="#9aa1ae" font-size="11">${fmtW(v)}</text>`;
+  const xl = pts.length === 1 ? [0] : pts.length === 2 ? [0, 1] : [0, Math.floor((pts.length - 1) / 2), pts.length - 1];
+  [...new Set(xl)].forEach(i => { g += `<text x="${x(pts[i].date)}" y="${Ht - 6}" text-anchor="middle" fill="#9aa1ae" font-size="11">${new Date(pts[i].date).toLocaleDateString("en-AU", { day: "numeric", month: "short" })}</text>`; });
+  const line = (k, c, dash) => pts.length > 1 ? `<polyline fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${dash ? 'stroke-dasharray="5 4"' : ""} points="${pts.map(p => `${x(p.date)},${y(p[k])}`).join(" ")}"/>` : "";
+  const dots = (k, c) => pts.map(p => `<circle cx="${x(p.date)}" cy="${y(p[k])}" r="4" fill="${c}" stroke="#181b22" stroke-width="2"/>`).join("");
+  const last = pts[pts.length - 1];
+  let ya = y(last.a), yb = ser.nameB ? y(last.b) : null;
+  if (yb != null && Math.abs(ya - yb) < 13) { if (ya > yb) { ya = yb + 13; } else { yb = ya + 13; } }
+  const end = (val, yy) => `<text x="${x(last.date) + 8}" y="${yy + 4}" fill="#eef0f4" font-size="12" font-weight="700">${fmtW(val)}${ser.unit === " reps" ? "" : " " + ser.unit.trim()}</text>`;
+  const svg = `<svg id="hchart" viewBox="0 0 ${Wd} ${Ht}" role="img" aria-label="${esc(ex.name)} over time">${g}
+    ${ser.nameB ? line("b", C_B, true) + dots("b", C_B) : ""}${line("a", C_A) + dots("a", C_A)}
+    ${end(last.a, ya)}${ser.nameB ? end(last.b, yb) : ""}
+    <line id="hx" y1="${Tp}" y2="${Tp + ph}" stroke="#9aa1ae" stroke-width="1" visibility="hidden"/>
+    <rect x="${L}" y="${Tp}" width="${pw}" height="${ph}" fill="transparent"/></svg>`;
+  CH = { pts, x, L, pw, Wd, ser };
+  const legend = ser.nameB
+    ? `<div class="legend"><span><svg viewBox="0 0 22 8"><line x1="1" x2="21" y1="4" y2="4" stroke="${C_A}" stroke-width="2"/></svg>${ser.nameA}</span><span><svg viewBox="0 0 22 8"><line x1="1" x2="21" y1="4" y2="4" stroke="${C_B}" stroke-width="2" stroke-dasharray="5 4"/></svg>${ser.nameB}</span></div>`
+    : `<div class="legend"><span>${ser.nameA} (${ser.unit.trim()})</span></div>`;
+  const first = pts[0], change = last.a - first.a;
+  const summary = pts.length > 1
+    ? `${ser.nameA}: ${fmtW(first.a)} → ${fmtW(last.a)}${ser.unit === " reps" ? " reps" : " " + ser.unit.trim()} over ${pts.length} sessions${change > 0 ? ` <span class="trend-up">▲ ${fmtW(r05(change))}</span>` : change < 0 ? ` <span class="trend-down">▼ ${fmtW(r05(-change))}</span>` : ""}`
+    : "Log this exercise again to see a trend.";
+  return `<div class="card"><div class="ex-name">Progress over time</div>
+    <select class="exsel" id="chart-ex" aria-label="Exercise">${options}</select>
+    ${legend}
+    <div class="chartwrap">${svg}<div class="ctip" id="ctip" hidden></div></div>
+    <div class="ex-meta">${summary}. Tap the chart to see each session.</div></div>`;
+}
+function chartPoint(e) {
+  const svg = e.target.closest && e.target.closest("#hchart");
+  if (!svg || !CH) return;
+  const r = svg.getBoundingClientRect(), sx = ((e.clientX - r.left) / r.width) * CH.Wd;
+  let best = 0;
+  CH.pts.forEach((p, i) => { if (Math.abs(CH.x(p.date) - sx) < Math.abs(CH.x(CH.pts[best].date) - sx)) best = i; });
+  const p = CH.pts[best], px = CH.x(p.date);
+  const hx = svg.querySelector("#hx"); hx.setAttribute("x1", px); hx.setAttribute("x2", px); hx.setAttribute("visibility", "visible");
+  const tip = $("#ctip"), u = CH.ser.unit === " reps" ? " reps" : " " + CH.ser.unit.trim();
+  tip.innerHTML = `<b>${fmtDate(p.date)}</b><br>${CH.ser.nameA}: ${fmtW(p.a)}${u}${CH.ser.nameB ? `<br>${CH.ser.nameB}: ${fmtW(p.b)} kg` : ""}<br><span class="muted">${esc(p.sets)}</span>`;
+  tip.hidden = false;
+  const left = (px / CH.Wd) * r.width, half = tip.offsetWidth / 2;
+  tip.style.left = `${Math.min(r.width - half, Math.max(half, left))}px`;
+}
+document.addEventListener("pointerdown", chartPoint);
+document.addEventListener("pointermove", e => { if (e.pointerType === "mouse" || e.buttons) chartPoint(e); });
+
 /* ---------- Modals ---------- */
 function modal(html) { $("#modal-root").innerHTML = `<div class="modal-bg" data-act="closemodal"><div class="modal">${html}</div></div>`; }
 function closeModal() { $("#modal-root").innerHTML = ""; }
@@ -815,25 +1020,10 @@ document.addEventListener("click", e => {
       setWeight(ex, i, r05(cur + (act === "winc" ? step : -step)));
       break;
     }
-    case "done": {
-      const ex = EX_BY_ID[el.dataset.ex], i = +el.dataset.i, s = d.ex[ex.id][i];
-      if (!s.done && !(s.r > 0)) { s.r = s.t; const inp = document.querySelector(`input[data-f="r"][data-ex="${ex.id}"][data-i="${i}"]`); if (inp) inp.value = s.r ?? ""; }
-      s.done = !s.done;
-      if (s.done) { unlockAudio(); const rest = restFor(ex.id, d.day); if (rest) startTimer(rest, ex.group ? ex.group.split(" · ")[0] : ex.name); }
-      document.querySelector(`[data-row="${ex.id}-${i}"]`).classList.toggle("is-done", s.done);
-      if (s.done) delete d.skipped[ex.id];
-      touch();
-      if (exState(ex).k === "done") {
-        // exercise finished: fold it away and move to the next one still to do
-        delete d.open[ex.id];
-        setTimeout(() => {
-          refreshCard(ex.id);
-          const nx = nextPending(ex.id);
-          if (nx) { d.open[nx.id] = true; refreshCard(nx.id); jumpTo(nx.id); }
-        }, 350);
-      } else { const ch = $("#chips"); if (ch) ch.innerHTML = chipsHtml(); }
-      break;
-    }
+    case "hold": startHold(EX_BY_ID[el.dataset.ex], +el.dataset.i); break;
+    case "hold-stop": endHold(true); break;
+    case "hold-cancel": endHold(false); break;
+    case "done": toggleDone(EX_BY_ID[el.dataset.ex], +el.dataset.i); break;
     case "addset": {
       if (exState(EX_BY_ID[el.dataset.ex]).k === "done") d.open[el.dataset.ex] = true;
       const ex = EX_BY_ID[el.dataset.ex], sets = d.ex[ex.id], prev = sets[sets.length - 1];
@@ -915,6 +1105,7 @@ document.addEventListener("input", e => {
   }
 });
 document.addEventListener("change", e => {
+  if (e.target.id === "chart-ex") { S.settings.chartEx = e.target.value; cacheLocal(); render(); return; }
   if (e.target.dataset && e.target.dataset.set) { S.settings[e.target.dataset.set] = !e.target.checked; cacheLocal(); if (S.settings.timerOff) stopTimer(); return; }
   if (e.target.id !== "restore-file" || !e.target.files[0]) return;
   e.target.files[0].text().then(t => { const msg = restoreFrom(t); render(); const el = $("#restore-msg"); if (el) el.textContent = msg; });
