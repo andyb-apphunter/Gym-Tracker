@@ -236,16 +236,18 @@ const PLAN = {
   ]}
 };
 // Short ab finisher at the end of every session (2 rounds, about 4 minutes)
-const FIN_GROUP = "Ab finisher · 2 rounds · 30 s rest between rounds";
+const FIN_GROUP = "Finisher · abs, push-ups, sit-ups · 2 rounds · 30 s rest between rounds";
 const FIN = {
   hollow:   { id:"fin_hollow",     name:"Hollow hold",       sets:2, lo:20, hi:40, type:"secs", note:"seconds · lower back pressed into the floor", harder:"arms overhead and legs lower" },
   bicycle:  { id:"fin_bicycle",    name:"Bicycle crunch",    sets:2, lo:12, hi:20, type:"bw",   note:"reps per side · slow, full twist", harder:"a 2 s pause on each side" },
   plank:    { id:"fin_plank",      name:"Front plank",       sets:2, lo:30, hi:60, type:"secs", note:"seconds · squeeze glutes, ribs down", harder:"lift one foot, swapping halfway" },
   climber:  { id:"fin_climber",    name:"Mountain climbers", sets:2, lo:20, hi:40, type:"secs", note:"seconds · hips level", harder:"cross-body knees, faster" },
   twist:    { id:"fin_twist",      name:"Russian twist",     sets:2, lo:10, hi:20, type:"bw",   fixed:"5 kg med ball", note:"reps per side · feet up if you can", harder:"use the 10 kg ball" },
-  revcrunch:{ id:"fin_rev_crunch", name:"Reverse crunch",    sets:2, lo:10, hi:20, type:"bw",   note:"curl the hips up, 2 s lowering", harder:"a 3 s lowering" }
+  revcrunch:{ id:"fin_rev_crunch", name:"Reverse crunch",    sets:2, lo:10, hi:20, type:"bw",   note:"curl the hips up, 2 s lowering", harder:"a 3 s lowering" },
+  pushup:   { id:"fin_pushup",     name:"Push-ups",          sets:2, lo:8,  hi:25, type:"bw",   note:"chest to fist height, full lockout, body straight", harder:"feet on a step, or a 2 s pause at the bottom" },
+  situp:    { id:"fin_situp",      name:"Sit-ups",           sets:2, lo:10, hi:30, type:"bw",   note:"feet anchored, arms crossed, all the way up", harder:"hold the 5 kg ball to your chest" }
 };
-[["A", "hollow", "bicycle"], ["B", "plank", "climber"], ["AH", "hollow", "twist"], ["BH", "plank", "climber"], ["L1", "plank", "bicycle"], ["L2", "hollow", "revcrunch"]]
+[["A", "hollow", "bicycle", "pushup", "situp"], ["B", "plank", "climber", "pushup", "situp"], ["AH", "hollow", "twist", "pushup", "situp"], ["BH", "plank", "climber", "pushup", "situp"], ["L1", "plank", "bicycle", "pushup", "situp"], ["L2", "hollow", "revcrunch", "pushup", "situp"]]
   .forEach(([day, ...keys]) => keys.forEach(k => PLAN[day].ex.push({ ...FIN[k], group: FIN_GROUP, fin: true })));
 Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (p.lower && !e.fin) e.physio = true; }));
 const ALL_EX = Object.values(PLAN).flatMap(p => p.ex);
@@ -268,11 +270,23 @@ const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localSt
 const clone = o => JSON.parse(JSON.stringify(o));
 
 function setStatus(text, err) { const el = $("#status"); el.textContent = text; el.classList.toggle("err", !!err); }
-function idleStatus() { setStatus("Saved on this phone"); }
+function idleStatus() { setStatus(HC && HC.user && HC.access === "invited" ? "Saved and synced" : "Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.4.1";
+const APP_VERSION = "1.5.1";
+let HC = null, pushT = null, lastJson = "";
+const localUpdated = () => +(localStorage.getItem("gh_updated") || 0);
+function cloudPush() {
+  clearTimeout(pushT);
+  pushT = setTimeout(() => {
+    if (!HC || !HC.user || HC.access !== "invited") return;
+    const json = JSON.stringify({ sessions: S.sessions, settings: S.settings });
+    if (json === lastJson) return; lastJson = json;
+    HC.store("me").set("state", { json, updated: localUpdated() }).then(() => setStatus("Saved and synced")).catch(e => console.warn("gym sync", e));
+  }, 800);
+}
 function cacheLocal() {
+  try { localStorage.setItem("gh_updated", String(Date.now())); cloudPush(); } catch {}
   try {
     localStorage.setItem("gh_sessions", JSON.stringify(S.sessions));
     S.draft ? localStorage.setItem("gh_draft", JSON.stringify(S.draft)) : localStorage.removeItem("gh_draft");
@@ -478,6 +492,7 @@ function finishWorkout() {
   clearTimeout(draftTimer);
   store.saveSession(session);
   store.saveDraft();
+  try { if (HC && HC.user) HC.tick("Exercise", { minutes: Math.max(1, Math.min(240, Math.round((Date.now() - Date.parse(d.date)) / 60000))) }); } catch {}
   showSummary(session);
 }
 function discardWorkout() {
@@ -517,6 +532,32 @@ function render() {
   else { S.view = "home"; app.innerHTML = viewHome(); }
 }
 
+
+/* ---------- Body weight and the monthly push-up / sit-up test ---------- */
+const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const daysAgo = iso => Math.floor((Date.parse(todayISO()) - Date.parse(iso.slice(0, 10))) / 864e5);
+function bodyLog() { return (S.settings.body || []).slice().sort((a, b) => b.date.localeCompare(a.date)); }
+function testLog() { return (S.settings.tests || []).slice().sort((a, b) => b.date.localeCompare(a.date)); }
+function viewBodyAndTest() {
+  const b = bodyLog(), t = testLog(), last = b[0], month = b.find(x => daysAgo(x.date) >= 28);
+  const diff = last && month ? Math.round((last.kg - month.kg) * 10) / 10 : null;
+  const testDue = !t.length || daysAgo(t[0].date) >= 28;
+  let h = `<div class="card"><div class="ex-name">Body weight</div>
+    <p class="muted small">${last ? `Last: <b>${fmtW(last.kg)} kg</b> on ${fmtDate(last.date)}${diff != null ? ` · ${diff > 0 ? "+" : ""}${fmtW(diff)} kg in 4 weeks` : ""}` : "Weigh in once a week, same time of day, for a fair trend."}</p>
+    <div class="row2"><input type="number" inputmode="decimal" step="0.1" min="30" max="250" id="bw-kg" placeholder="kg" aria-label="Body weight in kg" style="font-size:18px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><button class="big-btn" data-act="logbody">Log</button></div></div>`;
+  h += `<div class="card"><div class="ex-name">Monthly test${testDue ? " · due" : ""}</div>
+    <p class="muted small">${testDue ? "Max push-ups in one set, then max sit-ups in one minute. Rest 3 minutes between." : `Last test ${fmtDate(t[0].date)}: <b>${t[0].pushups}</b> push-ups, <b>${t[0].situps}</b> sit-ups. Next one from ${fmtDate(new Date(Date.parse(t[0].date) + 28 * 864e5).toISOString())}.`}</p>
+    ${testDue ? `<div class="row2"><input type="number" inputmode="numeric" min="0" max="300" id="t-push" placeholder="Push-ups" aria-label="Push-ups" style="font-size:18px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><input type="number" inputmode="numeric" min="0" max="300" id="t-sit" placeholder="Sit-ups" aria-label="Sit-ups" style="font-size:18px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"></div><button class="big-btn" data-act="savetest" style="margin-top:8px">Save test</button>` : ""}</div>`;
+  return h;
+}
+function viewBodyAndTestHistory() {
+  const b = bodyLog().slice(0, 8), t = testLog().slice(0, 6);
+  if (!b.length && !t.length) return "";
+  let h = "";
+  if (t.length) h += `<div class="tag">Monthly test</div><div class="card">${t.map(x => `<div class="sumrow"><span>${fmtDate(x.date)}</span><span><b>${x.pushups}</b> push-ups · <b>${x.situps}</b> sit-ups</span></div>`).join("")}</div>`;
+  if (b.length) h += `<div class="tag">Body weight</div><div class="card">${b.map(x => `<div class="sumrow"><span>${fmtDate(x.date)}</span><span><b>${fmtW(x.kg)}</b> kg</span></div>`).join("")}</div>`;
+  return h;
+}
 function viewHome() {
   const wk = blockWeek();
   let h = "";
@@ -551,6 +592,7 @@ function viewHome() {
   });
   });
   h += `<p class="muted small">Enter weight and reps for each set and tap ✓. Weights are pre-filled from your last session using double progression: once every set hits the top of the rep range, the next session goes up. Tap <b>Demo</b> to try any session without saving anything.</p>`;
+  h += viewBodyAndTest();
   return h;
 }
 
@@ -651,8 +693,8 @@ function setRow(ex, s, i) {
 }
 
 function viewProgress() {
-  if (!S.sessions.length) return `<div class="card muted">Log a workout and your progression will show here.</div>`;
-  let h = "";
+  if (!S.sessions.length) return viewBodyAndTestHistory() || `<div class="card muted">Log a workout and your progression will show here.</div>`;
+  let h = viewBodyAndTestHistory();
   Object.keys(PLAN).forEach(day => {
     h += `<div class="tag">${PLAN[day].name} — ${PLAN[day].sub}</div>`;
     PLAN[day].ex.forEach(ex => {
@@ -683,8 +725,12 @@ function viewProgress() {
 
 function viewMore() {
   const lb = S.settings.lastBackup ? fmtDate(S.settings.lastBackup) : "never";
-  return `<div class="card"><div class="ex-name">Back up</div>
-    <p class="muted small">Your workouts live only on this phone. Save a backup every couple of weeks to Google Drive, email or your files.</p>
+  const signed = HC && HC.user && HC.access === "invited";
+  return `<div class="card"><div class="ex-name">Sync</div>
+    <p class="muted small">${signed ? `Signed in as <b>${esc(HC.user.email)}</b>. Workouts sync between your phone and laptop, and finishing a workout ticks your Exercise habit in Calm Hunter.` : "Sign in once for all the Hunter apps to sync your workouts and tick your Exercise habit in Calm Hunter."}</p>
+    ${signed ? "" : `<button class="big-btn" data-act="signin">Sign in with Google</button>`}</div>
+  `+`<div class="card"><div class="ex-name">Back up</div>
+    <p class="muted small">Your workouts are saved on this phone, and synced when you're signed in. A backup every couple of weeks is still a good safety net.</p>
     <p class="small">Last backup: <b>${lb}</b></p>
     <button class="big-btn" data-act="backup">Back up now</button></div>
   <div class="card"><div class="ex-name">Restore from a backup</div>
@@ -1011,6 +1057,11 @@ document.addEventListener("click", e => {
       refreshCard(nx.id); jumpTo(nx.id); break;
     }
     case "backup": backUp(); break;
+    case "logbody": { const v = parseFloat(($("#bw-kg") || {}).value); if (!(v >= 30 && v <= 250)) { const i = $("#bw-kg"); if (i) i.focus(); break; }
+      const day = todayISO(); S.settings.body = (S.settings.body || []).filter(x => x.date !== day).concat({ date: day, kg: Math.round(v * 10) / 10 }); store.saveSettings(); render(); break; }
+    case "savetest": { const p = parseInt(($("#t-push") || {}).value, 10), q = parseInt(($("#t-sit") || {}).value, 10); if (isNaN(p) || isNaN(q)) { const i = isNaN(p) ? $("#t-push") : $("#t-sit"); if (i) i.focus(); break; }
+      S.settings.tests = (S.settings.tests || []).concat({ date: todayISO(), pushups: p, situps: q }); store.saveSettings(); render(); break; }
+    case "signin": if (HC) HC.signInWithGoogle().catch(err => alert(err.message)); break;
     case "loc": S.settings.loc = el.dataset.loc; store.saveSettings(); render(); break;
     case "newblock": S.settings.blockStart = new Date().toISOString(); store.saveSettings(); render(); break;
     case "wdec": case "winc": {
@@ -1130,6 +1181,23 @@ function touch() { if (isDemo()) return; S.draft.updatedAt = new Date().toISOStr
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   try { const t = JSON.parse(localStorage.getItem("gh_timer")); if (t && t.end > Date.now() - 6000) { T = t; showTimer(); } else localStorage.removeItem("gh_timer"); } catch {}
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  import("https://andyb-apphunter.github.io/hunter-core/core.js").then(m => m.Hunter.start({ app: "gym", name: "Gym Hunter", version: APP_VERSION })).then(h => {
+    HC = h; let stop = null;
+    h.onReady(({ user, access }) => {
+      if (stop) { stop(); stop = null; }
+      idleStatus(); if (S.view === "more") render();
+      if (!user || access !== "invited") return;
+      stop = h.store("me").watch("state", d => {
+        if (!d || !d.json) { cloudPush(); return; }
+        if (d.json === lastJson) return;
+        if ((d.updated || 0) > localUpdated()) {
+          try { const x = JSON.parse(d.json); lastJson = d.json; S.sessions = (x.sessions || []).sort((a, b) => b.date.localeCompare(a.date)); S.settings = x.settings || {};
+            localStorage.setItem("gh_sessions", JSON.stringify(S.sessions)); localStorage.setItem("gh_settings", JSON.stringify(S.settings)); localStorage.setItem("gh_updated", String(d.updated));
+            if (S.view !== "workout") render(); idleStatus(); } catch (e) { console.warn(e); }
+        } else cloudPush();
+      });
+    });
+  }).catch(e => console.warn("Hunter Core not loaded", e));
 })();
 </script>
 </body>
