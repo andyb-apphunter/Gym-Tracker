@@ -273,7 +273,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus(HC && HC.user && HC.access === "invited" ? "Saved and synced" : "Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.5.1";
+const APP_VERSION = "1.7.0";
 let HC = null, pushT = null, lastJson = "";
 const localUpdated = () => +(localStorage.getItem("gh_updated") || 0);
 function cloudPush() {
@@ -459,6 +459,75 @@ function nextDay(pair) {
   const last = S.sessions.find(s => pair.includes(baseOf(s.day)));
   return last && baseOf(last.day) === pair[0] ? pair[1] : pair[0];
 }
+const ROT = ["A", "L1", "B", "L2"];
+function nextInRotation() {
+  const last = S.sessions.find(s => ROT.includes(baseOf(s.day)));
+  return last ? ROT[(ROT.indexOf(baseOf(last.day)) + 1) % ROT.length] : "A";
+}
+/* 80/20 running coach: easy runs 1-3, a longer easy run 4, then one hard run (tempo and speed take turns).
+   It reads minutes, distance, average heart rate and effort (1-10) to set the next run. */
+function runLog() { return (S.settings.runs || []).slice().sort((a, b) => b.at - a.at); }
+const paceOf = r => r.km > 0 ? r.min / r.km : null;
+const fmtPace = p => p ? `${Math.floor(p)}:${String(Math.round((p % 1) * 60)).padStart(2, "0")} /km` : "";
+const median = a => { const b = a.filter(x => x > 0).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : null; };
+const round5 = n => Math.max(10, Math.round(n / 5) * 5);
+function nextRun() {
+  const r = runLog(), lastHard = r.findIndex(x => x.kind !== "easy");
+  const easySince = lastHard < 0 ? r.length : lastHard;
+  if (easySince < 4) return { kind: easySince === 3 ? "long" : "easy", n: easySince + 1 };
+  const prevHard = r.find(x => x.kind !== "easy");
+  return { kind: prevHard && prevHard.kind === "tempo" ? "speed" : "tempo", n: 5 };
+}
+const RUN_NAME = { easy: "Easy run", long: "Longer easy run", tempo: "Tempo run", speed: "Speed run" };
+function runPlan() {
+  const nr = nextRun(), r = runLog(), cap = S.settings.easyHr || null;
+  const easy = r.filter(x => x.kind === "easy" && x.min && !x.long), base = median(easy.slice(0, 6).map(x => x.min)) || 35;
+  const lastEasy = easy[0], lines = [];
+  const capLine = cap ? `Keep your heart rate under <b>${cap}</b>. Walk the hills if you need to.` : `Slow enough to talk in full sentences. Set your easy heart rate cap below for a firmer guide.`;
+  if (nr.kind === "easy" || nr.kind === "long") {
+    let mins = nr.kind === "long" ? round5(base * 1.5) : round5(base);
+    if (lastEasy && cap && lastEasy.hr) {
+      if (lastEasy.hr > cap + 3) lines.push(`Last easy run averaged ${lastEasy.hr} bpm, over your cap. Go slower this time, even if it feels too slow.`);
+      else if ((lastEasy.rpe || 0) <= 4 && nr.kind === "easy") { mins += 5; lines.push(`Last easy run stayed under your cap and felt easy, so add 5 minutes.`); }
+    }
+    return { title: `${RUN_NAME[nr.kind]}${nr.kind === "easy" ? ` · ${nr.n} of 3` : " · 4 of 4"}`, plan: `<b>${mins} min</b> easy${nr.kind === "long" ? ", your longest run of the week" : ""}.`, lines: [capLine, ...lines] };
+  }
+  if (nr.kind === "tempo") {
+    const last = r.find(x => x.kind === "tempo"); let block = (last && last.block) || 20;
+    if (last && (last.rpe || 7) <= 7) block = Math.min(40, block + 5);
+    else if (last && last.rpe >= 9) block = Math.max(15, block - 5);
+    const tp = last && paceOf(last);
+    return { title: RUN_NAME.tempo, block, plan: `10 min easy, then <b>${block} min comfortably hard</b>, then 10 min easy.`,
+      lines: [`Comfortably hard: you could say a few words, not a sentence (about 7 out of 10).`, last ? `Last tempo: ${last.block || 20} min block, effort ${last.rpe || "?"}/10${tp ? `, ${fmtPace(tp)} overall` : ""}. ${(last.rpe || 7) <= 7 ? "It went well, so the block is 5 minutes longer." : last.rpe >= 9 ? "It was very hard, so the block is 5 minutes shorter." : ""}` : `First tempo run: start with 20 minutes.`] };
+  }
+  const last = r.find(x => x.kind === "speed"); let reps = (last && last.reps) || 6;
+  if (last && (last.rpe || 8) <= 8) reps = Math.min(10, reps + 1); else if (last && last.rpe >= 10) reps = Math.max(5, reps - 1);
+  return { title: RUN_NAME.speed, reps, plan: `10 min easy, then <b>${reps} × 2 min fast</b> with 2 min easy jog between, then 10 min easy.`,
+    lines: [`Fast is about 8 or 9 out of 10, the same pace every rep.`, last ? `Last speed run: ${last.reps || 6} reps, effort ${last.rpe || "?"}/10. ${reps > (last.reps || 6) ? "One more rep this time." : reps < (last.reps || 6) ? "One fewer rep this time." : ""}` : `First speed run: start with 6 reps.`] };
+}
+function runTrend() {
+  const e = runLog().filter(x => x.kind === "easy" && !x.long && x.km > 0 && x.hr > 0);
+  if (e.length < 4) return "";
+  const half = Math.floor(e.length / 2), recent = e.slice(0, Math.min(4, half)), older = e.slice(half, half + 4);
+  const p1 = median(recent.map(paceOf)), p0 = median(older.map(paceOf)), h1 = median(recent.map(x => x.hr)), h0 = median(older.map(x => x.hr));
+  const faster = p0 - p1;
+  return `<p class="muted small" style="margin:8px 0 0"><b>Easy pace:</b> ${fmtPace(p1)} at ${h1} bpm, was ${fmtPace(p0)} at ${h0} bpm. ${faster > 0.05 && h1 <= h0 + 2 ? "You're getting faster at the same effort." : faster < -0.05 ? "A little slower lately. Heat, tiredness or hills can do that." : "Holding steady."}</p>`;
+}
+const EAT_TIPS = [
+  ["Protein at every meal", "A palm-sized serve (meat, fish, eggs, Greek yoghurt, tofu) at breakfast, lunch and dinner. It keeps you full and holds muscle while you lean out."],
+  ["Half the plate is veg", "Fill half your plate with vegetables or salad first, then add protein and a fist of carbs."],
+  ["Drink water first", "A big glass of water before each meal and before reaching for a snack. You're a heavy sweater, so more on run days."],
+  ["Carbs around training", "Have most of your rice, pasta, bread and potatoes on run and gym days, and near the session. Lighter on rest days."],
+  ["Plan the snack", "Pick tomorrow's snacks tonight: fruit, yoghurt, nuts, a protein bar. Unplanned snacks are where it adds up."],
+  ["Stop at 80% full", "Eat slowly and stop when you could still eat a bit more. Wait 10 minutes before seconds."],
+  ["Kitchen closes after dinner", "After dinner, the kitchen's shut. Tea or water if you want something."],
+  ["Alcohol counts", "Keep drinks to set nights, and have water between drinks."],
+  ["Don't drink sugar", "Swap soft drink, juice and sweet coffees for water, sparkling water or plain coffee."],
+  ["One treat, on purpose", "Have a treat you actually want, sit down for it and enjoy it. No eating out of the packet."],
+  ["Same breakfast, most days", "A default breakfast you like (eggs on toast, oats with yoghurt) removes a decision every morning."],
+  ["Batch cook once a week", "Cook two big meals on the weekend so weeknights aren't takeaway nights."]
+];
+function tipOfDay() { const d = Math.floor(Date.now() / 864e5); return EAT_TIPS[d % EAT_TIPS.length]; }
 function startWorkout(day, demo) {
   const now = new Date().toISOString();
   const deload = !PLAN[day].lower && blockWeek(now) === BLOCK_WEEKS;
@@ -572,25 +641,33 @@ function viewHome() {
     else if (wk > BLOCK_WEEKS) h += `<div class="banner">Block complete (week ${wk}). Start a new block to reset the week count — your weights carry over.<button class="big-btn alt" data-act="newblock">Start new block</button></div>`;
     else h += `<div class="banner info">Block week ${wk} of ${BLOCK_WEEKS}${wk <= 2 ? " · ease in, ~3 reps in reserve" : " · push for reps and load, 1–2 in reserve"}</div>`;
   }
-  [["Upper body", ["A", "B"]], ["Lower body · physio", ["L1", "L2"]]].forEach(([label, pair]) => {
-  const nd = nextDay(pair);
-  const upper = pair[0] === "A";
-  const home = upper && S.settings.loc === "home";
-  h += `<div class="tag">${label}</div>`;
-  if (upper) h += `<div class="seg"><button data-act="loc" data-loc="gym" class="${home ? "" : "on"}">Gym</button><button data-act="loc" data-loc="home" class="${home ? "on" : ""}">Home</button></div>`;
-  pair.forEach(baseDay => {
-    const day = home ? baseDay + "H" : baseDay;
-    const p = PLAN[day];
-    const ups = p.ex.map(e => recommend(e, false)).filter(r => r.kind === "up").length;
-    const lastOfDay = S.sessions.find(s => s.day === day);
-    h += `<div class="card">
-      <div class="hist-item"><div><div class="ex-name">${p.name} — ${p.sub}</div>
-      <div class="ex-meta">${lastOfDay ? "Last done " + fmtDate(lastOfDay.date) : "Not done yet"}${ups ? ` · <span class="trend-up">${ups} lift${ups > 1 ? "s" : ""} ready to go up</span>` : ""}</div></div>
-      ${nd === baseDay ? '<span class="pill up">Next</span>' : ""}</div>
-      <div class="startrow"><button class="big-btn ${nd === baseDay ? "" : "alt"}" data-act="start" data-day="${day}" ${S.draft ? "disabled style='opacity:.5'" : ""}>Start ${p.name}</button>
-      <button class="big-btn alt demo-btn" data-act="demo" data-day="${day}">Demo</button></div></div>`;
-  });
-  });
+  const nb = nextInRotation(), home = (nb === "A" || nb === "B") && S.settings.loc === "home";
+  const nday = home ? nb + "H" : nb, np = PLAN[nday], lastN = S.sessions.find(x => x.day === nday);
+  const ups = np.ex.map(e => recommend(e, false)).filter(r => r.kind === "up").length;
+  h += `<div class="tag">Next workout · upper, lower, upper, lower</div><div class="card">
+    ${nb === "A" || nb === "B" ? `<div class="seg"><button data-act="loc" data-loc="gym" class="${home ? "" : "on"}">Gym</button><button data-act="loc" data-loc="home" class="${home ? "on" : ""}">Home</button></div>` : ""}
+    <div class="ex-name">${np.name} — ${np.sub}</div>
+    <div class="ex-meta">${nb.startsWith("L") ? "Lower body · physio" : "Upper body"} · ${lastN ? "last done " + fmtDate(lastN.date) : "not done yet"}${ups ? ` · <span class="trend-up">${ups} lift${ups > 1 ? "s" : ""} ready to go up</span>` : ""}</div>
+    <button class="big-btn" data-act="start" data-day="${nday}" ${S.draft ? "disabled style='opacity:.5'" : ""}>Start ${np.name}</button>
+    <details style="margin-top:10px"><summary class="muted small">Look at the other sessions (demo only)</summary>
+      ${ROT.filter(x => x !== nb).map(x => { const d2 = (x === "A" || x === "B") && S.settings.loc === "home" ? x + "H" : x; return `<div class="startrow"><span class="small" style="flex:1;align-self:center">${PLAN[d2].name} — ${PLAN[d2].sub}</span><button class="big-btn alt demo-btn" data-act="demo" data-day="${d2}">Demo</button></div>`; }).join("")}
+    </details></div>`;
+  const nr = nextRun(), rp = runPlan(), lr = runLog()[0];
+  h += `<div class="tag">Next run · 80/20 (four easy, one hard)</div><div class="card">
+    <div class="ex-name">${rp.title}</div>
+    <p style="margin:6px 0 4px">${rp.plan}</p>${rp.lines.filter(Boolean).map(l => `<p class="muted small" style="margin:2px 0">${l}</p>`).join("")}
+    <div class="tag" style="margin-top:12px">Log it from your COROS</div>
+    <div class="row2"><input type="number" inputmode="numeric" min="5" max="400" id="run-min" placeholder="Minutes" aria-label="Minutes" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><input type="number" inputmode="decimal" step="0.01" min="0" max="200" id="run-km" placeholder="km" aria-label="Distance in km" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"></div>
+    <div class="row2" style="margin-top:8px"><input type="number" inputmode="numeric" min="60" max="220" id="run-hr" placeholder="Avg HR" aria-label="Average heart rate" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%">
+      <select id="run-rpe" aria-label="How hard, 1 to 10" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><option value="">How hard? (1–10)</option>${[1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}">${n} · ${["very easy","very easy","easy","easy","steady","steady","comfortably hard","hard","very hard","all out"][n - 1]}</option>`).join("")}</select></div>
+    <button class="big-btn" data-act="logrun" data-kind="${nr.kind === "long" ? "easy" : nr.kind}" data-long="${nr.kind === "long" ? 1 : ""}" data-block="${rp.block || ""}" data-reps="${rp.reps || ""}" style="margin-top:8px">Done</button>
+    <p class="muted small" style="margin:8px 0 0">${lr ? `Last run: ${RUN_NAME[lr.long ? "long" : lr.kind].toLowerCase()}, ${lr.min} min${lr.km ? `, ${lr.km} km (${fmtPace(paceOf(lr))})` : ""}${lr.hr ? `, ${lr.hr} bpm` : ""}, ${fmtDate(new Date(lr.at).toISOString())}.` : "Only minutes are needed. Distance, heart rate and effort make the next run smarter."}</p>
+    ${runTrend()}
+    <details style="margin-top:8px"><summary class="muted small">Easy heart rate cap${S.settings.easyHr ? `: ${S.settings.easyHr} bpm` : " (not set)"}</summary>
+      <p class="muted small">Use the top of zone 2 from your COROS (Profile, Zones). Easy runs stay under it.</p>
+      <div class="row2"><input type="number" inputmode="numeric" min="100" max="200" id="run-cap" value="${S.settings.easyHr || ""}" placeholder="bpm" aria-label="Easy heart rate cap" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><button class="big-btn alt" data-act="setcap">Save</button></div></details></div>`;
+  const tp = tipOfDay();
+  h += `<div class="tag">Eating tip</div><div class="card"><div class="ex-name">${esc(tp[0])}</div><p class="muted small" style="margin:4px 0 8px">${esc(tp[1])}</p><button class="big-btn alt" data-act="eattips">All eating tips</button></div>`;
   h += `<p class="muted small">Enter weight and reps for each set and tap ✓. Weights are pre-filled from your last session using double progression: once every set hits the top of the rep range, the next session goes up. Tap <b>Demo</b> to try any session without saving anything.</p>`;
   h += viewBodyAndTest();
   return h;
@@ -1057,6 +1134,16 @@ document.addEventListener("click", e => {
       refreshCard(nx.id); jumpTo(nx.id); break;
     }
     case "backup": backUp(); break;
+    case "logrun": { const v = parseInt(($("#run-min") || {}).value, 10); if (!(v >= 5 && v <= 400)) { const i = $("#run-min"); if (i) i.focus(); break; }
+      const km = parseFloat(($("#run-km") || {}).value), hr = parseInt(($("#run-hr") || {}).value, 10), rpe = parseInt(($("#run-rpe") || {}).value, 10);
+      const run = { at: Date.now(), date: todayISO(), kind: el.dataset.kind, min: v };
+      if (km > 0 && km < 200) run.km = Math.round(km * 100) / 100; if (hr >= 60 && hr <= 220) run.hr = hr; if (rpe >= 1 && rpe <= 10) run.rpe = rpe;
+      if (el.dataset.long) run.long = true; if (el.dataset.block) run.block = +el.dataset.block; if (el.dataset.reps) run.reps = +el.dataset.reps;
+      S.settings.runs = (S.settings.runs || []).concat(run); store.saveSettings();
+      try { if (HC && HC.user) HC.tick("Exercise", { minutes: v }); } catch {}
+      render(); break; }
+    case "setcap": { const c = parseInt(($("#run-cap") || {}).value, 10); S.settings.easyHr = c >= 100 && c <= 200 ? c : null; store.saveSettings(); render(); break; }
+    case "eattips": modal(`<h3>Eating tips</h3><p class="muted small">No counting. Pick one or two at a time until they're automatic.</p>${EAT_TIPS.map(t => `<div class="sumrow" style="display:block"><b>${esc(t[0])}</b><div class="muted small">${esc(t[1])}</div></div>`).join("")}<button class="big-btn" data-act="closemodal">Close</button>`); break;
     case "logbody": { const v = parseFloat(($("#bw-kg") || {}).value); if (!(v >= 30 && v <= 250)) { const i = $("#bw-kg"); if (i) i.focus(); break; }
       const day = todayISO(); S.settings.body = (S.settings.body || []).filter(x => x.date !== day).concat({ date: day, kg: Math.round(v * 10) / 10 }); store.saveSettings(); render(); break; }
     case "savetest": { const p = parseInt(($("#t-push") || {}).value, 10), q = parseInt(($("#t-sit") || {}).value, 10); if (isNaN(p) || isNaN(q)) { const i = isNaN(p) ? $("#t-push") : $("#t-sit"); if (i) i.focus(); break; }
