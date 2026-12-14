@@ -134,6 +134,7 @@
   .pill.up{color:var(--up)} .pill.hold{color:var(--hold)} .pill.down{color:var(--down)} .pill.new{color:var(--new)}
   .sumrow{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
   .sumrow:last-child{border-bottom:0}
+.tot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}.tot b{display:block;font-size:30px;font-weight:800;line-height:1.1}.tot span{font-size:13px;color:var(--muted,#888)}
 </style>
 </head>
 <body>
@@ -273,7 +274,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus(HC && HC.user && HC.access === "invited" ? "Saved and synced" : "Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.7.0";
+const APP_VERSION = "1.8.0";
 let HC = null, pushT = null, lastJson = "";
 const localUpdated = () => +(localStorage.getItem("gh_updated") || 0);
 function cloudPush() {
@@ -460,6 +461,17 @@ function nextDay(pair) {
   return last && baseOf(last.day) === pair[0] ? pair[1] : pair[0];
 }
 const ROT = ["A", "L1", "B", "L2"];
+/* gym and run take turns: whichever you did last, the other is next */
+function lastGymAt() { const g = S.sessions.find(x => x.id !== "demo" && ROT.includes(baseOf(x.day))); return g ? Date.parse(g.date) : 0; }
+function nextKind() { const r = runLog()[0], ra = r ? r.at : 0, ga = lastGymAt(); if (!ra && !ga) return "gym"; return ga >= ra ? "run" : "gym"; }
+function totals() {
+  const now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const wk = new Date(d0); wk.setDate(wk.getDate() - ((wk.getDay() + 6) % 7));
+  const mo = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), yr = new Date(now.getFullYear(), 0, 1).getTime();
+  const g = S.sessions.filter(x => x.id !== "demo" && x.date).map(x => Date.parse(x.date)), r = (S.settings.runs || []).map(x => x.at);
+  const n = (arr, from) => arr.filter(t => t >= from).length;
+  return { week: n(g, wk.getTime()) + n(r, wk.getTime()), month: n(g, mo) + n(r, mo), year: n(g, yr) + n(r, yr), wkGym: n(g, wk.getTime()), wkRun: n(r, wk.getTime()) };
+}
 function nextInRotation() {
   const last = S.sessions.find(s => ROT.includes(baseOf(s.day)));
   return last ? ROT[(ROT.indexOf(baseOf(last.day)) + 1) % ROT.length] : "A";
@@ -641,6 +653,7 @@ function viewHome() {
     else if (wk > BLOCK_WEEKS) h += `<div class="banner">Block complete (week ${wk}). Start a new block to reset the week count — your weights carry over.<button class="big-btn alt" data-act="newblock">Start new block</button></div>`;
     else h += `<div class="banner info">Block week ${wk} of ${BLOCK_WEEKS}${wk <= 2 ? " · ease in, ~3 reps in reserve" : " · push for reps and load, 1–2 in reserve"}</div>`;
   }
+  const h0 = h; h = "";
   const nb = nextInRotation(), home = (nb === "A" || nb === "B") && S.settings.loc === "home";
   const nday = home ? nb + "H" : nb, np = PLAN[nday], lastN = S.sessions.find(x => x.day === nday);
   const ups = np.ex.map(e => recommend(e, false)).filter(r => r.kind === "up").length;
@@ -652,6 +665,7 @@ function viewHome() {
     <details style="margin-top:10px"><summary class="muted small">Look at the other sessions (demo only)</summary>
       ${ROT.filter(x => x !== nb).map(x => { const d2 = (x === "A" || x === "B") && S.settings.loc === "home" ? x + "H" : x; return `<div class="startrow"><span class="small" style="flex:1;align-self:center">${PLAN[d2].name} — ${PLAN[d2].sub}</span><button class="big-btn alt demo-btn" data-act="demo" data-day="${d2}">Demo</button></div>`; }).join("")}
     </details></div>`;
+  const gymH = h; h = "";
   const nr = nextRun(), rp = runPlan(), lr = runLog()[0];
   h += `<div class="tag">Next run · 80/20 (four easy, one hard)</div><div class="card">
     <div class="ex-name">${rp.title}</div>
@@ -666,6 +680,12 @@ function viewHome() {
     <details style="margin-top:8px"><summary class="muted small">Easy heart rate cap${S.settings.easyHr ? `: ${S.settings.easyHr} bpm` : " (not set)"}</summary>
       <p class="muted small">Use the top of zone 2 from your COROS (Profile, Zones). Easy runs stay under it.</p>
       <div class="row2"><input type="number" inputmode="numeric" min="100" max="200" id="run-cap" value="${S.settings.easyHr || ""}" placeholder="bpm" aria-label="Easy heart rate cap" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><button class="big-btn alt" data-act="setcap">Save</button></div></details></div>`;
+  const runH = h, nk = nextKind(), T = totals();
+  h = h0 + `<div class="tag">Next up · gym and run take turns</div>` + (nk === "run" ? runH : gymH)
+    + `<div class="card"><div class="ex-name" style="margin-bottom:8px">Workouts done</div><div class="tot">
+       <div><b>${T.week}</b><span>this week</span></div><div><b>${T.month}</b><span>this month</span></div><div><b>${T.year}</b><span>this year</span></div></div>
+       <p class="muted small" style="margin:8px 0 0">Gym sessions and runs both count. This week: ${T.wkGym} gym, ${T.wkRun} run${T.wkRun === 1 ? "" : "s"}.</p></div>`
+    + `<details class="card" style="padding:12px 16px"><summary class="muted small">Did the other one instead? Log it here</summary>${(nk === "run" ? gymH : runH).replace(/<div class="tag">[^<]*<\/div>/, "")}</details>`;
   const tp = tipOfDay();
   h += `<div class="tag">Eating tip</div><div class="card"><div class="ex-name">${esc(tp[0])}</div><p class="muted small" style="margin:4px 0 8px">${esc(tp[1])}</p><button class="big-btn alt" data-act="eattips">All eating tips</button></div>`;
   h += `<p class="muted small">Enter weight and reps for each set and tap ✓. Weights are pre-filled from your last session using double progression: once every set hits the top of the rep range, the next session goes up. Tap <b>Demo</b> to try any session without saving anything.</p>`;
