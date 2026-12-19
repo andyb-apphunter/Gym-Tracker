@@ -283,7 +283,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus(HC && HC.user && HC.access === "invited" ? "Saved and synced" : "Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.9.0";
+const APP_VERSION = "1.9.1";
 let HC = null, pushT = null, lastJson = "";
 const localUpdated = () => +(localStorage.getItem("gh_updated") || 0);
 function cloudPush() {
@@ -402,7 +402,7 @@ function recommend(ex, deload) {
       if (ex.physio) return { kind: "hold", w: null, targets: fill(ex.hi), msg: `All ${ex.sets} × ${ex.hi}${u} done. Keep going as prescribed; when it feels easy, next step: ${ex.harder}.`, headline: `${ex.sets} × ${ex.hi}${u} as prescribed`, sets: n };
       return { kind: "up", w: null, targets: fill(ex.lo), msg: `Hit ${ex.hi}${u} on every set — make it harder: ${ex.harder}, and rebuild from ${ex.lo}${u}.`, headline: "Progress the exercise", sets: n };
     }
-    const targets = Array.from({ length: n }, (_, i) => Math.min(ex.hi, Math.max(ex.lo, (vals[i] ?? ex.lo) + step)));
+    const targets = Array.from({ length: n }, (_, i) => Math.min(ex.hi, Math.max(ex.lo, (vals[i] ?? vals[vals.length - 1] ?? ex.lo) + step)));
     return { kind: "hold", w: null, targets, msg: `Beat last time by ${step}${u || " rep"} per set.`, headline: `Aim ${targets.join(" · ")}${u}`, sets: n };
   }
 
