@@ -250,6 +250,15 @@ const FIN = {
 };
 [["A", "hollow", "bicycle", "pushup", "situp"], ["B", "plank", "climber", "pushup", "situp"], ["AH", "hollow", "twist", "pushup", "situp"], ["BH", "plank", "climber", "pushup", "situp"], ["L1", "plank", "bicycle", "pushup", "situp"], ["L2", "hollow", "revcrunch", "pushup", "situp"]]
   .forEach(([day, ...keys]) => keys.forEach(k => PLAN[day].ex.push({ ...FIN[k], group: FIN_GROUP, fin: true })));
+// Quick session: for nights with no time for the next workout. Push-ups and sit-ups share their
+// history with the finishers, so either one moves them forward. It doesn't change the rotation.
+PLAN.Q = { name: "Quick session", sub: "Push-ups & sit-ups", quick: true, ex: [
+  { ...FIN.pushup, sets:3, rest:"60 s" },
+  { ...FIN.situp,  sets:3, rest:"60 s" },
+  { id:"q_squat",  name:"Bodyweight squat", sets:2, lo:15, hi:30, type:"bw", rest:"45 s", note:"slow down, sit back, full depth you can control", harder:"a 3 s lowering, or pause at the bottom" },
+  { id:"q_bridge", name:"Glute bridge",     sets:2, lo:12, hi:25, type:"bw", rest:"45 s", note:"squeeze at the top for 1 s", harder:"one leg at a time" },
+  { ...FIN.plank,  rest:"30 s" }
+]};
 Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (p.lower && !e.fin) e.physio = true; }));
 const ALL_EX = Object.values(PLAN).flatMap(p => p.ex);
 const EX_BY_ID = Object.fromEntries([...ALL_EX].reverse().map(e => [e.id, e]));
@@ -274,7 +283,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus(HC && HC.user && HC.access === "invited" ? "Saved and synced" : "Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.8.0";
+const APP_VERSION = "1.9.0";
 let HC = null, pushT = null, lastJson = "";
 const localUpdated = () => +(localStorage.getItem("gh_updated") || 0);
 function cloudPush() {
@@ -542,7 +551,7 @@ const EAT_TIPS = [
 function tipOfDay() { const d = Math.floor(Date.now() / 864e5); return EAT_TIPS[d % EAT_TIPS.length]; }
 function startWorkout(day, demo) {
   const now = new Date().toISOString();
-  const deload = !PLAN[day].lower && blockWeek(now) === BLOCK_WEEKS;
+  const deload = !PLAN[day].lower && !PLAN[day].quick && blockWeek(now) === BLOCK_WEEKS;
   const ex = {};
   PLAN[day].ex.forEach(e => {
     const rc = recommend(e, deload);
@@ -680,11 +689,16 @@ function viewHome() {
     <details style="margin-top:8px"><summary class="muted small">Easy heart rate cap${S.settings.easyHr ? `: ${S.settings.easyHr} bpm` : " (not set)"}</summary>
       <p class="muted small">Use the top of zone 2 from your COROS (Profile, Zones). Easy runs stay under it.</p>
       <div class="row2"><input type="number" inputmode="numeric" min="100" max="200" id="run-cap" value="${S.settings.easyHr || ""}" placeholder="bpm" aria-label="Easy heart rate cap" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><button class="big-btn alt" data-act="setcap">Save</button></div></details></div>`;
+  const qn = S.sessions.find(x => x.day === "Q");
+  const quickH = `<details class="card" style="padding:12px 16px"><summary class="muted small">No time for the next one? Quick push-up &amp; sit-up session (about 10 min)</summary>
+    <p class="muted small" style="margin:8px 0">Push-ups, sit-ups, squats, glute bridges and a plank. Push-ups and sit-ups keep improving from here too. Your next workout stays the same.${qn ? " Last done " + fmtDate(qn.date) + "." : ""}</p>
+    <button class="big-btn" data-act="start" data-day="Q" ${S.draft ? "disabled style='opacity:.5'" : ""}>Start quick session</button></details>`;
   const runH = h, nk = nextKind(), T = totals();
   h = h0 + `<div class="tag">Next up · gym and run take turns</div>` + (nk === "run" ? runH : gymH)
     + `<div class="card"><div class="ex-name" style="margin-bottom:8px">Workouts done</div><div class="tot">
        <div><b>${T.week}</b><span>this week</span></div><div><b>${T.month}</b><span>this month</span></div><div><b>${T.year}</b><span>this year</span></div></div>
        <p class="muted small" style="margin:8px 0 0">Gym sessions and runs both count. This week: ${T.wkGym} gym, ${T.wkRun} run${T.wkRun === 1 ? "" : "s"}.</p></div>`
+    + quickH
     + `<details class="card" style="padding:12px 16px"><summary class="muted small">Did the other one instead? Log it here</summary>${(nk === "run" ? gymH : runH).replace(/<div class="tag">[^<]*<\/div>/, "")}</details>`;
   const tp = tipOfDay();
   h += `<div class="tag">Eating tip</div><div class="card"><div class="ex-name">${esc(tp[0])}</div><p class="muted small" style="margin:4px 0 8px">${esc(tp[1])}</p><button class="big-btn alt" data-act="eattips">All eating tips</button></div>`;
