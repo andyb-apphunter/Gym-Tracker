@@ -283,7 +283,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus(HC && HC.user && HC.access === "invited" ? "Saved and synced" : "Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.9.1";
+const APP_VERSION = "1.9.2";
 let HC = null, pushT = null, lastJson = "";
 const localUpdated = () => +(localStorage.getItem("gh_updated") || 0);
 function cloudPush() {
@@ -294,6 +294,21 @@ function cloudPush() {
     if (json === lastJson) return; lastJson = json;
     HC.store("me").set("state", { json, updated: localUpdated() }).then(() => setStatus("Saved and synced")).catch(e => console.warn("gym sync", e));
   }, 800);
+}
+/* Join two copies (this phone + the account): keep every workout (by id) and run (by time) from
+   both, minus ones deleted on either side. Other settings come from the newer copy. */
+function gymUnion(a, b) {
+  const [nw, ol] = (b.updated || 0) > (a.updated || 0) ? [b, a] : [a, b];
+  const settings = { ...(ol.settings || {}), ...(nw.settings || {}) };
+  const del = new Set([...((a.settings || {}).deleted || []), ...((b.settings || {}).deleted || [])]);
+  const byId = new Map();
+  for (const s of [...(ol.sessions || []), ...(nw.sessions || [])]) if (s && s.id && !del.has(s.id)) byId.set(s.id, s);
+  const runs = new Map();
+  for (const r of [...((ol.settings || {}).runs || []), ...((nw.settings || {}).runs || [])]) if (r && r.at && !del.has("run_" + r.at)) runs.set(r.at, r);
+  settings.runs = [...runs.values()].sort((x, y) => x.at - y.at);
+  if (del.size) settings.deleted = [...del].slice(-500);
+  const sessions = [...byId.values()].sort((x, y) => (Date.parse(y.date) || 0) - (Date.parse(x.date) || 0));
+  return { sessions, settings };
 }
 function cacheLocal() {
   try { localStorage.setItem("gh_updated", String(Date.now())); cloudPush(); } catch {}
@@ -1240,6 +1255,7 @@ document.addEventListener("click", e => {
       if (!el.classList.contains("arm")) { el.classList.add("arm"); el.textContent = "Tap again to delete"; setTimeout(() => { el.classList.remove("arm"); el.textContent = "Delete workout"; }, 3000); break; }
       const id = el.dataset.id;
       S.sessions = S.sessions.filter(s => s.id !== id);
+      S.settings.deleted = (S.settings.deleted || []).concat(id).slice(-500);
       store.deleteSession(id);
       S.openHist = null; render();
       break;
@@ -1311,11 +1327,19 @@ function touch() { if (isDemo()) return; S.draft.updatedAt = new Date().toISOStr
       stop = h.store("me").watch("state", d => {
         if (!d || !d.json) { cloudPush(); return; }
         if (d.json === lastJson) return;
-        if ((d.updated || 0) > localUpdated()) {
-          try { const x = JSON.parse(d.json); lastJson = d.json; S.sessions = (x.sessions || []).sort((a, b) => b.date.localeCompare(a.date)); S.settings = x.settings || {};
-            localStorage.setItem("gh_sessions", JSON.stringify(S.sessions)); localStorage.setItem("gh_settings", JSON.stringify(S.settings)); localStorage.setItem("gh_updated", String(d.updated));
-            if (S.view !== "workout") render(); idleStatus(); } catch (e) { console.warn(e); }
-        } else cloudPush();
+        try {
+          const x = JSON.parse(d.json);
+          const m = gymUnion({ sessions: S.sessions, settings: S.settings, updated: localUpdated() }, { sessions: x.sessions || [], settings: x.settings || {}, updated: d.updated || 0 });
+          const mj = JSON.stringify(m);
+          if (mj === d.json) lastJson = d.json;          // account already has everything
+          if (mj !== JSON.stringify({ sessions: S.sessions, settings: S.settings })) {
+            S.sessions = m.sessions; S.settings = m.settings;
+            localStorage.setItem("gh_sessions", JSON.stringify(S.sessions)); localStorage.setItem("gh_settings", JSON.stringify(S.settings));
+            if (S.view !== "workout") render();
+          }
+          if (mj !== d.json) { localStorage.setItem("gh_updated", String(Date.now())); cloudPush(); }
+          idleStatus();
+        } catch (e) { console.warn(e); }
       });
     });
   }).catch(e => console.warn("Hunter Core not loaded", e));
