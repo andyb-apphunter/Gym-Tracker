@@ -251,8 +251,10 @@ const FIN = {
 [["A", "hollow", "bicycle", "pushup", "situp"], ["B", "plank", "climber", "pushup", "situp"], ["AH", "hollow", "twist", "pushup", "situp"], ["BH", "plank", "climber", "pushup", "situp"], ["L1", "plank", "bicycle", "pushup", "situp"], ["L2", "hollow", "revcrunch", "pushup", "situp"]]
   .forEach(([day, ...keys]) => keys.forEach(k => PLAN[day].ex.push({ ...FIN[k], group: FIN_GROUP, fin: true })));
 // Quick session: for nights with no time for the next workout. Push-ups and sit-ups share their
-// history with the finishers, so either one moves them forward. It doesn't change the rotation.
-PLAN.Q = { name: "Quick session", sub: "Push-ups & sit-ups", quick: true, ex: [
+// history with the finishers, so either one moves them forward. Started from the next-workout card it
+// is saved with turn:true, which uses up the gym turn (run is next) but leaves the A/L1/B/L2 rotation alone.
+// betweenEx = rest in seconds when moving on to a different exercise; each exercise's own rest is between sets.
+PLAN.Q = { name: "Quick session", sub: "Push-ups & sit-ups", quick: true, betweenEx: 30, ex: [
   { ...FIN.pushup, sets:3, rest:"60 s" },
   { ...FIN.situp,  sets:3, rest:"60 s" },
   { id:"q_squat",  name:"Bodyweight squat", sets:2, lo:15, hi:30, type:"bw", rest:"45 s", note:"slow down, sit back, full depth you can control", harder:"a 3 s lowering, or pause at the bottom" },
@@ -283,7 +285,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus(HC && HC.user && HC.access === "invited" ? "Saved and synced" : "Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.9.2";
+const APP_VERSION = "1.10.0";
 let HC = null, pushT = null, lastJson = "";
 const localUpdated = () => +(localStorage.getItem("gh_updated") || 0);
 function cloudPush() {
@@ -486,7 +488,7 @@ function nextDay(pair) {
 }
 const ROT = ["A", "L1", "B", "L2"];
 /* gym and run take turns: whichever you did last, the other is next */
-function lastGymAt() { const g = S.sessions.find(x => x.id !== "demo" && ROT.includes(baseOf(x.day))); return g ? Date.parse(g.date) : 0; }
+function lastGymAt() { const g = S.sessions.find(x => x.id !== "demo" && (x.turn || ROT.includes(baseOf(x.day)))); return g ? Date.parse(g.date) : 0; }
 function nextKind() { const r = runLog()[0], ra = r ? r.at : 0, ga = lastGymAt(); if (!ra && !ga) return "gym"; return ga >= ra ? "run" : "gym"; }
 function totals() {
   const now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -564,7 +566,7 @@ const EAT_TIPS = [
   ["Batch cook once a week", "Cook two big meals on the weekend so weeknights aren't takeaway nights."]
 ];
 function tipOfDay() { const d = Math.floor(Date.now() / 864e5); return EAT_TIPS[d % EAT_TIPS.length]; }
-function startWorkout(day, demo) {
+function startWorkout(day, demo, turn) {
   const now = new Date().toISOString();
   const deload = !PLAN[day].lower && !PLAN[day].quick && blockWeek(now) === BLOCK_WEEKS;
   const ex = {};
@@ -573,6 +575,7 @@ function startWorkout(day, demo) {
     ex[e.id] = Array.from({ length: rc.sets }, (_, i) => ({ w: hasWeight(e) ? rc.w : null, r: null, t: rc.targets[i] ?? rc.targets[0], done: false, wt: false }));
   });
   const w = { id: "s_" + Date.now(), day, date: now, deload, ex, recs: {}, skipped: {}, open: {}, updatedAt: now };
+  if (turn) w.turn = true;   // quick session standing in for the gym workout
   // freeze recommendations at start so they don't shift mid-session
   PLAN[day].ex.forEach(e => { w.recs[e.id] = recommend(e, deload); });
   if (demo) { S.demo = w; S.active = "demo"; }
@@ -591,6 +594,7 @@ function finishWorkout() {
   });
   if (!count) { discardWorkout(); return; }
   const session = { id: d.id, day: d.day, date: d.date, deload: !!d.deload, ex };
+  if (d.turn) session.turn = true;
   S.sessions = [session, ...S.sessions.filter(s => s.id !== session.id)].sort((a, b) => b.date.localeCompare(a.date));
   if (!S.settings.blockStart) { S.settings.blockStart = blockStart(); store.saveSettings(); }
   S.draft = null;
@@ -686,6 +690,8 @@ function viewHome() {
     <div class="ex-name">${np.name} — ${np.sub}</div>
     <div class="ex-meta">${nb.startsWith("L") ? "Lower body · physio" : "Upper body"} · ${lastN ? "last done " + fmtDate(lastN.date) : "not done yet"}${ups ? ` · <span class="trend-up">${ups} lift${ups > 1 ? "s" : ""} ready to go up</span>` : ""}</div>
     <button class="big-btn" data-act="start" data-day="${nday}" ${S.draft ? "disabled style='opacity:.5'" : ""}>Start ${np.name}</button>
+    ${nextKind() === "gym" ? `<button class="big-btn alt" data-act="start" data-day="Q" data-turn="1" ${S.draft ? "disabled style='opacity:.5'" : ""}>Not enough time? Do the quick session</button>
+    <p class="muted small" style="margin:8px 0 0">About 10 min, and it counts as this gym turn, so your run is next. ${np.name} will be waiting after the run.</p>` : ""}
     <details style="margin-top:10px"><summary class="muted small">Look at the other sessions (demo only)</summary>
       ${ROT.filter(x => x !== nb).map(x => { const d2 = (x === "A" || x === "B") && S.settings.loc === "home" ? x + "H" : x; return `<div class="startrow"><span class="small" style="flex:1;align-self:center">${PLAN[d2].name} — ${PLAN[d2].sub}</span><button class="big-btn alt demo-btn" data-act="demo" data-day="${d2}">Demo</button></div>`; }).join("")}
     </details></div>`;
@@ -705,8 +711,8 @@ function viewHome() {
       <p class="muted small">Use the top of zone 2 from your COROS (Profile, Zones). Easy runs stay under it.</p>
       <div class="row2"><input type="number" inputmode="numeric" min="100" max="200" id="run-cap" value="${S.settings.easyHr || ""}" placeholder="bpm" aria-label="Easy heart rate cap" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><button class="big-btn alt" data-act="setcap">Save</button></div></details></div>`;
   const qn = S.sessions.find(x => x.day === "Q");
-  const quickH = `<details class="card" style="padding:12px 16px"><summary class="muted small">No time for the next one? Quick push-up &amp; sit-up session (about 10 min)</summary>
-    <p class="muted small" style="margin:8px 0">Push-ups, sit-ups, squats, glute bridges and a plank. Push-ups and sit-ups keep improving from here too. Your next workout stays the same.${qn ? " Last done " + fmtDate(qn.date) + "." : ""}</p>
+  const quickH = `<details class="card" style="padding:12px 16px"><summary class="muted small">Extra quick push-up &amp; sit-up session (about 10 min)</summary>
+    <p class="muted small" style="margin:8px 0">Push-ups, sit-ups, squats, glute bridges and a plank. Push-ups and sit-ups keep improving from here too. This one is a bonus: what's next stays the same.${qn ? " Last done " + fmtDate(qn.date) + "." : ""}</p>
     <button class="big-btn" data-act="start" data-day="Q" ${S.draft ? "disabled style='opacity:.5'" : ""}>Start quick session</button></details>`;
   const runH = h, nk = nextKind(), T = totals();
   h = h0 + `<div class="tag">Next up · gym and run take turns</div>` + (nk === "run" ? runH : gymH)
@@ -767,7 +773,7 @@ function cardHtml(ex) {
 function viewWorkout() {
   const d = W(), p = PLAN[d.day];
   let h = `<div class="chips" id="chips">${chipsHtml()}</div>`;
-  h += `<div class="card" style="padding:12px 14px"><div class="ex-name">${p.name} — ${p.sub}</div><div class="ex-meta">${fmtDate(d.date)} · do the exercises in any order: tap one above to jump to it, or Skip for now to come back later</div></div>`;
+  h += `<div class="card" style="padding:12px 14px"><div class="ex-name">${p.name} — ${p.sub}</div><div class="ex-meta">${fmtDate(d.date)} · do the exercises in any order: tap one above to jump to it, or Skip for now to come back later${p.betweenEx ? ` · ${p.betweenEx} s rest between exercises` : ""}</div></div>`;
   if (isDemo()) h += `<div class="banner demo"><b>Demo mode.</b> Nothing here is saved or counted towards your progress.<button class="big-btn alt" data-act="demofill">Fill the next exercise with sample numbers</button></div>`;
   if (d.deload) h += `<div class="banner">Deload session: fewer sets, same weights, nothing near failure.</div>`;
   if (!p.lower) h += `<details><summary>Warm-up (5 min)</summary><ul class="plain">${(p.warmup || ["Band pull-aparts 2 × 15", "Scap push-ups 1 × 10", "2 lighter ramp-up sets of your first lift"]).map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
@@ -783,7 +789,7 @@ function viewWorkout() {
 }
 function refreshCard(id) {
   const el = document.querySelector(`.card[data-ex="${id}"]`);
-  if (el) el.outerHTML = cardHtml(EX_BY_ID[id]);
+  if (el) el.outerHTML = cardHtml(PLAN[W().day].ex.find(e => e.id === id) || EX_BY_ID[id]);
   const ch = $("#chips"); if (ch) ch.innerHTML = chipsHtml();
 }
 function jumpTo(id) {
@@ -882,7 +888,7 @@ function viewHistory() {
         <div style="margin-top:10px;text-align:right"><button class="del" data-act="del" data-id="${s.id}">Delete workout</button></div>`;
     }
     return `<div class="card"><div class="hist-item">
-      <div><div class="t">${fmtDate(s.date)} · ${PLAN[s.day].name}${s.deload ? " · deload" : ""}</div><div class="ex-meta">${nSets} sets logged</div></div>
+      <div><div class="t">${fmtDate(s.date)} · ${PLAN[s.day].name}${s.deload ? " · deload" : ""}${s.turn ? " · counted as gym turn" : ""}</div><div class="ex-meta">${nSets} sets logged</div></div>
       <button class="linkbtn" data-act="toggle" data-id="${s.id}">${open ? "Hide" : "View"}</button></div>${body}</div>`;
   }).join("");
 }
@@ -964,7 +970,13 @@ function toggleDone(ex, i) {
       const d = W(), s = d.ex[ex.id][i];
       if (!s.done && !(s.r > 0)) { s.r = s.t; const inp = document.querySelector(`input[data-f="r"][data-ex="${ex.id}"][data-i="${i}"]`); if (inp) inp.value = s.r ?? ""; }
       s.done = !s.done;
-      if (s.done) { unlockAudio(); const rest = restFor(ex.id, d.day); if (rest) startTimer(rest, ex.group ? ex.group.split(" · ")[0] : ex.name); }
+      if (s.done) { unlockAudio(); 
+        const between = PLAN[d.day].betweenEx;
+        if (between && exState(ex).k === "done") {   // moving on to another exercise
+          const nx = nextPending(ex.id);
+          if (nx) startTimer(between, "next: " + nx.name); else stopTimer();
+        } else { const rest = restFor(ex.id, d.day); if (rest) startTimer(rest, ex.group && !PLAN[d.day].quick ? ex.group.split(" · ")[0] : ex.name); }
+      }
       document.querySelector(`[data-row="${ex.id}-${i}"]`).classList.toggle("is-done", s.done);
       if (s.done) delete d.skipped[ex.id];
       touch();
@@ -1158,7 +1170,7 @@ document.addEventListener("click", e => {
   if (act === "closemodal" && e.target !== el) return; // clicks inside modal
   const d = W();
   switch (act) {
-    case "start": if (!S.draft) startWorkout(el.dataset.day); break;
+    case "start": if (!S.draft) startWorkout(el.dataset.day, false, !!el.dataset.turn); break;
     case "demo": startWorkout(el.dataset.day, true); break;
     case "resume": S.active = "real"; go("workout"); break;
     case "goto": {
