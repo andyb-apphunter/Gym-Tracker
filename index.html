@@ -285,7 +285,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus(HC && HC.user && HC.access === "invited" ? "Saved and synced" : "Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.10.1";
+const APP_VERSION = "1.11.0";
 let HC = null, pushT = null, lastJson = "";
 const localUpdated = () => +(localStorage.getItem("gh_updated") || 0);
 function cloudPush() {
@@ -513,13 +513,16 @@ const paceOf = r => r.km > 0 ? r.min / r.km : null;
 const fmtPace = p => p ? `${Math.floor(p)}:${String(Math.round((p % 1) * 60)).padStart(2, "0")} /km` : "";
 const median = a => { const b = a.filter(x => x > 0).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : null; };
 const round5 = n => Math.max(10, Math.round(n / 5) * 5);
-function nextRun() {
+// settings.runPick = "speed": he chose intervals for the next run (cleared once a run is logged; null, not deleted, so sync keeps it off).
+// settings.noLong: the longer easy run becomes a normal easy run until he switches it back on.
+function coachRun() {
   const r = runLog(), lastHard = r.findIndex(x => x.kind !== "easy");
   const easySince = lastHard < 0 ? r.length : lastHard;
-  if (easySince < 4) return { kind: easySince === 3 ? "long" : "easy", n: easySince + 1 };
+  if (easySince < 4) return { kind: easySince === 3 && !S.settings.noLong ? "long" : "easy", n: easySince + 1 };
   const prevHard = r.find(x => x.kind !== "easy");
   return { kind: prevHard && prevHard.kind === "tempo" ? "speed" : "tempo", n: 5 };
 }
+function nextRun() { return S.settings.runPick === "speed" ? { kind: "speed", n: 5 } : coachRun(); }
 const RUN_NAME = { easy: "Easy run", long: "Longer easy run", tempo: "Tempo run", speed: "Speed run" };
 function runPlan() {
   const nr = nextRun(), r = runLog(), cap = S.settings.easyHr || null;
@@ -532,7 +535,7 @@ function runPlan() {
       if (lastEasy.hr > cap + 3) lines.push(`Last easy run averaged ${lastEasy.hr} bpm, over your cap. Go slower this time, even if it feels too slow.`);
       else if ((lastEasy.rpe || 0) <= 4 && nr.kind === "easy") { mins += 5; lines.push(`Last easy run stayed under your cap and felt easy, so add 5 minutes.`); }
     }
-    return { title: `${RUN_NAME[nr.kind]}${nr.kind === "easy" ? ` · ${nr.n} of 3` : " · 4 of 4"}`, plan: `<b>${mins} min</b> easy${nr.kind === "long" ? ", your longest run of the week" : ""}.`, lines: [capLine, ...lines] };
+    return { title: `${RUN_NAME[nr.kind]}${nr.kind === "easy" ? ` · ${nr.n} of ${S.settings.noLong ? 4 : 3}` : " · 4 of 4"}`, plan: `<b>${mins} min</b> easy${nr.kind === "long" ? ", your longest run of the week" : ""}.`, lines: [capLine, ...lines] };
   }
   if (nr.kind === "tempo") {
     const last = r.find(x => x.kind === "tempo"); let block = (last && last.block) || 20;
@@ -544,7 +547,7 @@ function runPlan() {
   }
   const last = r.find(x => x.kind === "speed"); let reps = (last && last.reps) || 6;
   if (last && (last.rpe || 8) <= 8) reps = Math.min(10, reps + 1); else if (last && last.rpe >= 10) reps = Math.max(5, reps - 1);
-  return { title: RUN_NAME.speed, reps, plan: `10 min easy, then <b>${reps} × 2 min fast</b> with 2 min easy jog between, then 10 min easy.`,
+  return { title: "Speed run · intervals", reps, plan: `10 min easy, then <b>${reps} × 2 min fast</b> with 2 min easy jog between, then 10 min easy.`,
     lines: [`Fast is about 8 or 9 out of 10, the same pace every rep.`, last ? `Last speed run: ${last.reps || 6} reps, effort ${last.rpe || "?"}/10. ${reps > (last.reps || 6) ? "One more rep this time." : reps < (last.reps || 6) ? "One fewer rep this time." : ""}` : `First speed run: start with 6 reps.`] };
 }
 function runTrend() {
@@ -702,15 +705,18 @@ function viewHome() {
   const gymH = h; h = "";
   const nr = nextRun(), rp = runPlan(), lr = runLog()[0];
   h += `<div class="tag">Next run · 80/20 (four easy, one hard)</div><div class="card">
+    ${coachRun().kind !== "speed" ? `<div class="seg"><button data-act="runpick" data-pick="" class="${S.settings.runPick ? "" : "on"}">Coach's pick</button><button data-act="runpick" data-pick="speed" class="${S.settings.runPick ? "on" : ""}">Intervals</button></div>` : ""}
     <div class="ex-name">${rp.title}</div>
     <p style="margin:6px 0 4px">${rp.plan}</p>${rp.lines.filter(Boolean).map(l => `<p class="muted small" style="margin:2px 0">${l}</p>`).join("")}
     <div class="tag" style="margin-top:12px">Log it from your COROS</div>
     <div class="row2"><input type="number" inputmode="numeric" min="5" max="400" id="run-min" placeholder="Minutes" aria-label="Minutes" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><input type="number" inputmode="decimal" step="0.01" min="0" max="200" id="run-km" placeholder="km" aria-label="Distance in km" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"></div>
     <div class="row2" style="margin-top:8px"><input type="number" inputmode="numeric" min="60" max="220" id="run-hr" placeholder="Avg HR" aria-label="Average heart rate" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%">
       <select id="run-rpe" aria-label="How hard, 1 to 10" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><option value="">How hard? (1–10)</option>${[1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}">${n} · ${["very easy","very easy","easy","easy","steady","steady","comfortably hard","hard","very hard","all out"][n - 1]}</option>`).join("")}</select></div>
+    ${nr.kind === "speed" ? `<label class="muted small" style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="flex:1">Fast reps done (change it if you did your own version)</span><input type="number" inputmode="numeric" min="1" max="40" id="run-reps" value="${rp.reps}" aria-label="Fast reps done" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:90px"></label>` : ""}
     <button class="big-btn" data-act="logrun" data-kind="${nr.kind === "long" ? "easy" : nr.kind}" data-long="${nr.kind === "long" ? 1 : ""}" data-block="${rp.block || ""}" data-reps="${rp.reps || ""}" style="margin-top:8px">Done</button>
     <p class="muted small" style="margin:8px 0 0">${lr ? `Last run: ${RUN_NAME[lr.long ? "long" : lr.kind].toLowerCase()}, ${lr.min} min${lr.km ? `, ${lr.km} km (${fmtPace(paceOf(lr))})` : ""}${lr.hr ? `, ${lr.hr} bpm` : ""}, ${fmtDate(new Date(lr.at).toISOString())}.` : "Only minutes are needed. Distance, heart rate and effort make the next run smarter."}</p>
     ${runTrend()}
+    <button class="big-btn alt" data-act="nolong" style="font-size:15px;padding:12px">${S.settings.noLong ? "Long runs are off · tap to bring them back" : "No long runs for now"}</button>
     <details style="margin-top:8px"><summary class="muted small">Easy heart rate cap${S.settings.easyHr ? `: ${S.settings.easyHr} bpm` : " (not set)"}</summary>
       <p class="muted small">Use the top of zone 2 from your COROS (Profile, Zones). Easy runs stay under it.</p>
       <div class="row2"><input type="number" inputmode="numeric" min="100" max="200" id="run-cap" value="${S.settings.easyHr || ""}" placeholder="bpm" aria-label="Easy heart rate cap" style="font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;width:100%"><button class="big-btn alt" data-act="setcap">Save</button></div></details></div>`;
@@ -1204,10 +1210,16 @@ document.addEventListener("click", e => {
       const km = parseFloat(($("#run-km") || {}).value), hr = parseInt(($("#run-hr") || {}).value, 10), rpe = parseInt(($("#run-rpe") || {}).value, 10);
       const run = { at: Date.now(), date: todayISO(), kind: el.dataset.kind, min: v };
       if (km > 0 && km < 200) run.km = Math.round(km * 100) / 100; if (hr >= 60 && hr <= 220) run.hr = hr; if (rpe >= 1 && rpe <= 10) run.rpe = rpe;
-      if (el.dataset.long) run.long = true; if (el.dataset.block) run.block = +el.dataset.block; if (el.dataset.reps) run.reps = +el.dataset.reps;
+      if (el.dataset.long) run.long = true; if (el.dataset.block) run.block = +el.dataset.block; if (el.dataset.reps) { const n = parseInt(($("#run-reps") || {}).value, 10); run.reps = n >= 1 && n <= 40 ? n : +el.dataset.reps; }
+      S.settings.runPick = null;
       S.settings.runs = (S.settings.runs || []).concat(run); store.saveSettings();
       try { if (HC && HC.user) HC.tick("Exercise", { minutes: v }); } catch {}
       render(); break; }
+    case "runpick": case "nolong": {
+      if (act === "runpick") S.settings.runPick = el.dataset.pick || null; else S.settings.noLong = !S.settings.noLong;
+      store.saveSettings(); render();
+      const box = $("#run-min") && $("#run-min").closest("details"); if (box) box.open = true;   // stay open when the run is the "other one"
+      break; }
     case "setcap": { const c = parseInt(($("#run-cap") || {}).value, 10); S.settings.easyHr = c >= 100 && c <= 200 ? c : null; store.saveSettings(); render(); break; }
     case "eattips": modal(`<h3>Eating tips</h3><p class="muted small">No counting. Pick one or two at a time until they're automatic.</p>${EAT_TIPS.map(t => `<div class="sumrow" style="display:block"><b>${esc(t[0])}</b><div class="muted small">${esc(t[1])}</div></div>`).join("")}<button class="big-btn" data-act="closemodal">Close</button>`); break;
     case "logbody": { const v = parseFloat(($("#bw-kg") || {}).value); if (!(v >= 30 && v <= 250)) { const i = $("#bw-kg"); if (i) i.focus(); break; }
