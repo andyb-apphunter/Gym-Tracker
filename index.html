@@ -285,7 +285,7 @@ function setStatus(text, err) { const el = $("#status"); el.textContent = text; 
 function idleStatus() { setStatus(HC && HC.user && HC.access === "invited" ? "Saved and synced" : "Saved on this phone"); }
 
 /* ---------- Storage (claude db with localStorage fallback) ---------- */
-const APP_VERSION = "1.10.0";
+const APP_VERSION = "1.10.1";
 let HC = null, pushT = null, lastJson = "";
 const localUpdated = () => +(localStorage.getItem("gh_updated") || 0);
 function cloudPush() {
@@ -487,8 +487,12 @@ function nextDay(pair) {
   return last && baseOf(last.day) === pair[0] ? pair[1] : pair[0];
 }
 const ROT = ["A", "L1", "B", "L2"];
+/* Does this session use up the gym turn? Rotation days always do. A quick session does if turn is true.
+   Quick sessions logged before 1.10.1 had no way to say, so they count unless switched off in History. */
+const TURN_FROM = Date.parse("2026-12-31T04:00:00Z");
+function usesTurn(s) { return ROT.includes(baseOf(s.day)) || (s.turn ?? (s.day === "Q" && Date.parse(s.date) < TURN_FROM)); }
 /* gym and run take turns: whichever you did last, the other is next */
-function lastGymAt() { const g = S.sessions.find(x => x.id !== "demo" && (x.turn || ROT.includes(baseOf(x.day)))); return g ? Date.parse(g.date) : 0; }
+function lastGymAt() { const g = S.sessions.find(x => x.id !== "demo" && usesTurn(x)); return g ? Date.parse(g.date) : 0; }
 function nextKind() { const r = runLog()[0], ra = r ? r.at : 0, ga = lastGymAt(); if (!ra && !ga) return "gym"; return ga >= ra ? "run" : "gym"; }
 function totals() {
   const now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -885,10 +889,11 @@ function viewHistory() {
     let body = "";
     if (open) {
       body = `<table>${PLAN[s.day].ex.filter(e => s.ex[e.id]).map(e => `<tr><td>${esc(e.name)}</td><td>${s.ex[e.id].map(x => hasWeight(e) ? `${fmtW(x.w)}×${x.r}` : `${x.r}${unitOf(e)}`).join(", ")}</td></tr>`).join("")}</table>
+        ${s.day === "Q" ? `<button class="linkbtn" data-act="turn" data-id="${s.id}" style="margin-top:10px">${usesTurn(s) ? "Don't count as gym turn" : "Count as gym turn"}</button>` : ""}
         <div style="margin-top:10px;text-align:right"><button class="del" data-act="del" data-id="${s.id}">Delete workout</button></div>`;
     }
     return `<div class="card"><div class="hist-item">
-      <div><div class="t">${fmtDate(s.date)} · ${PLAN[s.day].name}${s.deload ? " · deload" : ""}${s.turn ? " · counted as gym turn" : ""}</div><div class="ex-meta">${nSets} sets logged</div></div>
+      <div><div class="t">${fmtDate(s.date)} · ${PLAN[s.day].name}${s.deload ? " · deload" : ""}${s.day === "Q" && usesTurn(s) ? " · counted as gym turn" : ""}</div><div class="ex-meta">${nSets} sets logged</div></div>
       <button class="linkbtn" data-act="toggle" data-id="${s.id}">${open ? "Hide" : "View"}</button></div>${body}</div>`;
   }).join("");
 }
@@ -1263,6 +1268,7 @@ document.addEventListener("click", e => {
     case "closemodal": case "closemodal2": closeModal(); break;
     case "closehome": closeModal(); go("home"); break;
     case "toggle": S.openHist = S.openHist === el.dataset.id ? null : el.dataset.id; render(); break;
+    case "turn": { const s = S.sessions.find(x => x.id === el.dataset.id); if (s) { s.turn = !usesTurn(s); store.saveSession(s); render(); } break; }
     case "del": {
       if (!el.classList.contains("arm")) { el.classList.add("arm"); el.textContent = "Tap again to delete"; setTimeout(() => { el.classList.remove("arm"); el.textContent = "Delete workout"; }, 3000); break; }
       const id = el.dataset.id;
